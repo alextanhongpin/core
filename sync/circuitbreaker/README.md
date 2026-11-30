@@ -164,4 +164,3 @@ const (Unknown, Closed, HalfOpen, Opened, Disabled, ForcedOpen Status)
 go vet ./... && go test -race -count=1 ./...
 ```
 
-Some tests use the private `evaltest` module and golden files in `testdata/`.

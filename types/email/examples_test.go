@@ -280,9 +280,12 @@ func (ea *EmailAnalytics) TopDomains(limit int) []struct {
 		})
 	}
 
-	// Simple sort by count (descending)
-	sort.SliceStable(results, func(i, j int) bool {
-		return results[i].Count > results[j].Count
+	// Sort by count (descending), then domain, so map order cannot affect ties.
+	sort.Slice(results, func(i, j int) bool {
+		if results[i].Count != results[j].Count {
+			return results[i].Count > results[j].Count
+		}
+		return results[i].Domain < results[j].Domain
 	})
 
 	if len(results) > limit {

@@ -122,4 +122,3 @@ var ErrCapacityExceeded, ErrTimeout error
 go vet ./... && go test -race -count=1 ./...
 ```
 
-Some tests use the private `evaltest` module and golden files in `testdata/`.
