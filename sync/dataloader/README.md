@@ -99,7 +99,7 @@ Use `errors.Is` to check `ErrNotFound`, `ErrCanceled` and context errors.
 
 ## Testing
 
-The test suite depends on the private `evaltest` module.
+The tests use only the standard library and testify.
 
 ```sh
 go vet ./... && go test -race -count=1 ./...

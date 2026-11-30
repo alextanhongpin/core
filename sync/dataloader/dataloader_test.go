@@ -4,72 +4,99 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"runtime"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/alextanhongpin/core/sync/dataloader"
-	"github.com/alextanhongpin/evaltest"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestDataLoader(t *testing.T) {
-	batchFn := func(ctx context.Context, keys []string) (res map[string]int, err error) {
-		slices.Sort(keys)
-
-		defer func() {
-			keys := slices.Sorted(maps.Keys(res))
-			var output []any
-			for _, key := range keys {
-				output = append(output, key, res[key])
-			}
-			evaltest.Log(ctx, evaltest.NewT("batchFn", keys, output, err))
-		}()
-
-		if strings.Contains(evaltest.Name(ctx), "error") {
-			return nil, errors.ErrUnsupported
-		}
-
-		m := make(map[string]int)
-		for _, k := range keys {
-			n, err := strconv.Atoi(k)
-			if err != nil {
-				continue
-			}
-			m[k] = n
-		}
-
-		return m, nil
+	valid := []string{"1", "2", "3", "4", "5", "4", "3", "2", "1"}
+	invalid := []string{"1", "2", "3", "4", "5", "4", "3", "2", "a"}
+	tests := []struct {
+		name string
+		keys []string
+		fail bool // batchFn returns errors.ErrUnsupported
+		many bool // use LoadMany instead of concurrent Load calls
+	}{
+		{name: "ok", keys: valid},
+		{name: "invalid", keys: invalid},
+		{name: "error", keys: valid, fail: true},
+		{name: "many", keys: valid, many: true},
+		{name: "many invalid", keys: invalid, many: true},
+		{name: "many error", keys: valid, fail: true, many: true},
 	}
-	evaltest.Run(t, func(t *testing.T, ctx context.Context, input []string) (any, error) {
-		dl, stop := dataloader.MustNew(ctx, batchFn, dataloader.Config{
-			BatchInterval: 16 * time.Millisecond,
-			BatchSize:     5,
-		})
-		defer stop()
-		name := evaltest.Name(ctx)
-
-		if strings.Contains(name, "many") {
-			return dl.LoadMany(input...)
-		}
-
-		res := make([]*dataloader.Result[string, int], len(input))
-		var wg sync.WaitGroup
-		for i, k := range input {
-			wg.Go(func() {
-				time.Sleep(time.Duration(i) * time.Millisecond)
-				v, err := dl.Load(k)
-				res[i] = &dataloader.Result[string, int]{Key: k, Value: v, Error: err}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			batchFn := func(ctx context.Context, keys []string) (map[string]int, error) {
+				if tt.fail {
+					return nil, errors.ErrUnsupported
+				}
+				m := make(map[string]int)
+				for _, k := range keys {
+					if n, err := strconv.Atoi(k); err == nil {
+						m[k] = n
+					}
+				}
+				return m, nil
+			}
+			dl, stop := dataloader.MustNew(t.Context(), batchFn, dataloader.Config{
+				BatchInterval: 16 * time.Millisecond,
+				BatchSize:     5,
 			})
-		}
-		wg.Wait()
-		return res, nil
-	})
+			defer stop()
+
+			var res []*dataloader.Result[string, int]
+			if tt.many {
+				var err error
+				res, err = dl.LoadMany(tt.keys...)
+				if err != nil {
+					t.Fatalf("LoadMany: %v", err)
+				}
+			} else {
+				res = make([]*dataloader.Result[string, int], len(tt.keys))
+				var wg sync.WaitGroup
+				for i, k := range tt.keys {
+					wg.Go(func() {
+						time.Sleep(time.Duration(i) * time.Millisecond)
+						v, err := dl.Load(k)
+						res[i] = &dataloader.Result[string, int]{Key: k, Value: v, Error: err}
+					})
+				}
+				wg.Wait()
+			}
+
+			if len(res) != len(tt.keys) {
+				t.Fatalf("got %d results, want %d", len(res), len(tt.keys))
+			}
+			for i, k := range tt.keys {
+				r := res[i]
+				if r.Key != k {
+					t.Errorf("result %d: key = %q, want %q", i, r.Key, k)
+				}
+				n, convErr := strconv.Atoi(k)
+				switch {
+				case tt.fail:
+					if !errors.Is(r.Error, errors.ErrUnsupported) {
+						t.Errorf("key %q: err = %v, want %v", k, r.Error, errors.ErrUnsupported)
+					}
+				case convErr != nil:
+					if !errors.Is(r.Error, dataloader.ErrNotFound) {
+						t.Errorf("key %q: err = %v, want %v", k, r.Error, dataloader.ErrNotFound)
+					}
+				default:
+					if r.Error != nil || r.Value != n {
+						t.Errorf("key %q: got (%d, %v), want (%d, nil)", k, r.Value, r.Error, n)
+					}
+				}
+			}
+		})
+	}
 }
 
 func TestDataloader_Func(t *testing.T) {
