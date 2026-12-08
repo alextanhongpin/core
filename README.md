@@ -64,6 +64,7 @@ func main() {
 | Enforce per-key quotas within one process | [sync/ratelimit](sync/ratelimit/) |
 | Coordinate replicas using Redis | [dsync](dsync/) |
 | Transform, filter, or group slices | [types/list](types/list/) |
+| Encrypt data so it stays safe against quantum computers | [crypto/pqc](crypto/pqc/) |
 
 ## Errors and pitfalls
 
@@ -119,6 +120,9 @@ are safe to repeat.
 
 ### telemetry
 - Route `x/exp/event` logs and metrics to log/slog, OpenTelemetry, and Prometheus, plus OpenTelemetry HTTP and SQL tracing helpers.
+
+### crypto/pqc
+- Hybrid ML-KEM-768 + X25519 public-key encryption (HPKE) with self-describing envelopes and key rotation.
 
 ### codec/yaml
 - YAML loading with `!include` and `!merge`, confined to the root directory.
