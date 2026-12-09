@@ -22,6 +22,30 @@ go doc github.com/alextanhongpin/core/sync/throttle
 Browse the [Go package reference](https://pkg.go.dev/github.com/alextanhongpin/core)
 and the package READMEs below for examples, defaults, errors, and lifecycle rules.
 
+## Claude Code skills
+
+This repository is also a Claude Code plugin marketplace for the agent skills in
+alextanhongpin's repositories. Each skill stays in the repository whose code it
+describes; `.claude-plugin/marketplace.json` points at them, so they are installed
+from one place.
+
+```sh
+claude plugin marketplace add alextanhongpin/core
+claude plugin install dbtx@alextanhongpin
+claude plugin install webmcp@alextanhongpin
+claude plugin install go-postgres-template@alextanhongpin
+```
+
+| Plugin | Skills | Source |
+| --- | --- | --- |
+| `dbtx` | `dbtx-integrate`, `dbtx-postgres-patterns` | [dbtx](https://github.com/alextanhongpin/dbtx) `skills/` |
+| `webmcp` | `webmcp` | [js-webmcp](https://github.com/alextanhongpin/js-webmcp) `plugins/webmcp/` |
+| `go-postgres-template` | `add-api`, `go-clean-architecture` | [go-postgres-template](https://github.com/alextanhongpin/go-postgres-template) `.claude/skills/` |
+
+Run `claude plugin marketplace update alextanhongpin` to pick up skill changes.
+To add a repository's skills, add an entry to `plugins` and run
+`claude plugin validate .`.
+
 ## Quick start: limit concurrent work
 
 Use a throttle to protect a downstream service or connection pool. This program
