@@ -1,0 +1,33 @@
+{
+  "name": "alextanhongpin",
+  "owner": {
+    "name": "alextanhongpin",
+    "url": "https://github.com/alextanhongpin"
+  },
+  "metadata": {
+    "description": "Agent skills from alextanhongpin's Go and JavaScript libraries, in one marketplace."
+  },
+  "plugins": [
+    {
+      "name": "dbtx",
+      "source": { "source": "github", "repo": "alextanhongpin/dbtx" },
+      "description": "Integrate dbtx transactions and its PostgreSQL modules (outbox, inbox, jobs, leases, locks, idempotency, schedules, cache) into Go applications.",
+      "category": "development"
+    },
+    {
+      "name": "webmcp",
+      "source": { "source": "git-subdir", "url": "alextanhongpin/js-webmcp", "path": "plugins/webmcp" },
+      "description": "Add WebMCP tools to web apps, connect agents to them, and verify them in Chrome.",
+      "category": "development"
+    },
+    {
+      "name": "go-postgres-template",
+      "source": { "source": "github", "repo": "alextanhongpin/go-postgres-template" },
+      "description": "Add tables and API endpoints, and keep clean-architecture layering, in services built from go-postgres-template.",
+      "category": "development",
+      "version": "0.1.0",
+      "author": { "name": "alextanhongpin" },
+      "skills": ["./.claude/skills/"]
+    }
+  ]
+}
