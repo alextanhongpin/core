@@ -87,6 +87,7 @@ func main() {
 | Protect a failing dependency | [sync/circuitbreaker](sync/circuitbreaker/) |
 | Enforce per-key quotas within one process | [sync/ratelimit](sync/ratelimit/) |
 | Coordinate replicas using Redis | [dsync](dsync/) |
+| Flag unusual request volumes or user actions in fixed memory | [types/anomaly](types/anomaly/) |
 | Transform, filter, or group slices | [types/list](types/list/) |
 | Encrypt data so it stays safe against quantum computers | [crypto/pqc](crypto/pqc/) |
 | Fetch, validate, and standardize images, audio, and documents | [media](media/) |

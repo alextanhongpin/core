@@ -33,6 +33,7 @@ with its own README.
 | [number](./number/) | Clamp, range-check, interpolate, and rescale numbers. |
 | [vector](./vector/) | Dot product, magnitude, and cosine similarity. |
 | [welford](./welford/) | Online mean and variance with z-score outlier detection. |
+| [anomaly](./anomaly/) | Fixed-memory detection of bursts and out-of-character actions per user or key. |
 | [reservoir](./reservoir/) | Uniform fixed-size sample from a stream of unknown length. |
 | [random](./random/) | Non-cryptographic random values, durations, choices, and shuffles; seedable for tests. |
 | [safe](./safe/) | AES-GCM encryption, HMAC signatures, and cryptographically secure secrets. |
