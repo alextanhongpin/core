@@ -1,20 +1,24 @@
-// Package media retrieves, identifies and validates images and audio, for
-// example before storing an upload or sending it to a multimodal model.
+// Package media retrieves, identifies and validates images, audio, documents
+// and text, for example before storing an upload or sending it to a multimodal
+// model.
 //
-// [Parse] identifies a file from its bytes, never from its name or declared
-// content type, and extracts dimensions or duration without decoding pixels or
-// samples. A [Policy] checks that information against limits. A [Loader]
+// [Parse] identifies a file from its bytes, not its name or declared content
+// type, and extracts dimensions, duration or page count without decoding the
+// content. Names and declared types only tell text formats such as Markdown and
+// CSV apart; see [ParseNamed]. A [Policy] checks that information against limits. A [Loader]
 // combines both with size-bounded retrieval from readers, file systems, data
 // URIs and HTTP URLs.
 //
 // [NormalizeImage] and [NormalizeAudio] convert accepted media to a standard
-// format, size, orientation or sample rate.
+// format, size, orientation or sample rate. [ExtractText] returns the text of
+// documents.
 package media
 
 import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"time"
 )
@@ -29,6 +33,8 @@ var (
 	ErrTooLarge = errors.New("media: too large")
 	// ErrRejected means the media is well formed but violates a [Policy].
 	ErrRejected = errors.New("media: rejected by policy")
+	// ErrEncrypted means a password is needed to read the document.
+	ErrEncrypted = errors.New("media: document is encrypted")
 	// ErrInvalidRef means a reference is not a valid data URI or HTTP(S) URL.
 	ErrInvalidRef = errors.New("media: invalid reference")
 	// ErrBlockedAddress means a URL resolved to a non-public address.
@@ -42,6 +48,9 @@ type Kind string
 const (
 	KindImage Kind = "image"
 	KindAudio Kind = "audio"
+
+	KindDocument Kind = "document" // PDF and Office files
+	KindText     Kind = "text"
 )
 
 // MIME types reported in [Info.MIMEType].
@@ -57,6 +66,16 @@ const (
 	FLAC = "audio/flac"
 	Ogg  = "audio/ogg" // Opus or Vorbis
 	MP4  = "audio/mp4" // M4A; files with a video track are unsupported
+
+	PDF  = "application/pdf"
+	DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+	Text     = "text/plain"
+	Markdown = "text/markdown"
+	HTML     = "text/html"
+	CSV      = "text/csv"
 )
 
 // Info describes a media file. Fields that do not apply to the kind are zero.
@@ -73,6 +92,14 @@ type Info struct {
 	Duration   time.Duration
 	SampleRate int // Hz
 	Channels   int // zero if unknown
+
+	// Pages is the declared number of PDF pages or PPTX slides. It is zero if
+	// unknown, and always for DOCX and XLSX, which do not store it reliably.
+	Pages int
+	// Encrypted reports a PDF with encryption. It may still open without a
+	// password, with restrictions on use. Encrypted Office files are
+	// unsupported.
+	Encrypted bool
 }
 
 // Media is an identified file held in memory. It is safe for concurrent use as
@@ -105,8 +132,20 @@ func (m *Media) DataURI() string { return "data:" + m.info.MIMEType + ";base64,"
 //
 // Only headers and framing are checked. A successful parse does not prove that
 // every pixel or sample decodes.
-func Parse(data []byte) (*Media, error) {
-	info, err := identify(data)
+//
+// Any UTF-8 text is accepted, as [HTML] if it looks like it and otherwise as
+// [Text]. Use a [Policy] to accept only the types you expect.
+func Parse(data []byte) (*Media, error) { return parse(data, "") }
+
+// ParseNamed is like [Parse], but uses the extension of name to recognize
+// [Markdown], [CSV] and [HTML], which cannot be told apart by content. The name
+// has no effect on other formats: a PNG named "a.md" is still a PNG.
+func ParseNamed(data []byte, name string) (*Media, error) {
+	return parse(data, textHintFromName(name))
+}
+
+func parse(data []byte, textHint string) (*Media, error) {
+	info, err := identify(data, textHint)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +153,7 @@ func Parse(data []byte) (*Media, error) {
 	return &Media{info: info, data: data}, nil
 }
 
-func identify(data []byte) (Info, error) {
+func identify(data []byte, textHint string) (Info, error) {
 	switch {
 	case hasPrefix(data, "\x89PNG\r\n\x1a\n"):
 		return parsePNG(data)
@@ -131,15 +170,24 @@ func identify(data []byte) (Info, error) {
 		}
 	case hasPrefix(data, "OggS"):
 		return parseOgg(data)
-	case len(data) >= 12 && string(data[4:8]) == "ftyp":
+	case len(data) >= 12 && data[0] == 0 && string(data[4:8]) == "ftyp":
 		return parseMP4(data)
+	case hasPrefix(data, "%PDF-"):
+		return parsePDF(data)
+	case hasPrefix(data, "PK\x03\x04"):
+		return parseOffice(data)
+	case hasPrefix(data, "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+		return Info{}, fmt.Errorf("%w: legacy or encrypted Office file", ErrUnsupported)
 	default:
 		// These formats may follow an ID3v2 tag.
 		body := skipID3(data)
 		if hasPrefix(body, "fLaC") {
 			return parseFLAC(body)
 		}
-		return parseFrames(body)
+		if info, err := parseFrames(body); err == nil {
+			return info, nil
+		}
+		return parseText(data, textHint)
 	}
 	return Info{}, ErrUnsupported
 }

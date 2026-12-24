@@ -122,9 +122,13 @@ func TestParseErrors(t *testing.T) {
 		want error
 	}{
 		{"empty", nil, ErrUnsupported},
-		{"text", []byte("hello, this is not media"), ErrUnsupported},
-		{"html", []byte("<html><script>alert(1)</script></html>"), ErrUnsupported},
-		{"svg", []byte("<svg xmlns='http://www.w3.org/2000/svg'/>"), ErrUnsupported},
+		{"binary", []byte("text\x00with a zero byte"), ErrUnsupported},
+		{"latin-1", []byte("caf\xe9"), ErrUnsupported},
+		{"escape codes", []byte("\x1b[31mred"), ErrUnsupported},
+		{"rtf", []byte(`{\rtf1 hi}`), ErrUnsupported},
+		{"legacy doc", []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 rest"), ErrUnsupported},
+		{"truncated pdf", []byte("%PDF-1.7\n1 0 obj"), ErrMalformed},
+		{"truncated docx", fixture(t, "sample.docx")[:5000], ErrMalformed},
 		{"video", fixture(t, "video.mp4"), ErrUnsupported},
 		{"heic", []byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00heic"), ErrUnsupported},
 		{"truncated png", fixture(t, "red.png")[:12], ErrMalformed},
@@ -155,6 +159,8 @@ func FuzzParse(f *testing.F) {
 	}
 	f.Add(unbase64(f, webpLossy))
 	f.Add(unbase64(f, webpLossless))
+	f.Add(classicPDF("BT (hi) Tj ET", ""))
+	f.Add(compressedPDF(f))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		m, err := Parse(b)
 		if err != nil {
@@ -176,6 +182,17 @@ func FuzzParse(f *testing.F) {
 		case KindAudio:
 			if info.SampleRate <= 0 || info.Duration < 0 {
 				t.Fatalf("bad audio info: %+v", info)
+			}
+		case KindDocument, KindText:
+			if info.Pages < 0 {
+				t.Fatalf("bad document info: %+v", info)
+			}
+			if info.MIMEType == PDF {
+				return // do not start a process per input
+			}
+			if _, err := ExtractText(t.Context(), m, TextOptions{}); err != nil &&
+				!errors.Is(err, ErrMalformed) && !errors.Is(err, ErrUnsupported) && !errors.Is(err, ErrTooLarge) {
+				t.Fatalf("unclassified error: %v", err)
 			}
 		default:
 			t.Fatalf("bad kind: %+v", info)
@@ -202,6 +219,11 @@ func TestPolicy(t *testing.T) {
 		{"pixels", Policy{MaxPixels: 4999}, img, false},
 		{"duration", Policy{MaxDuration: time.Second}, audio, false},
 		{"at duration", Policy{MaxDuration: time.Minute}, audio, true},
+		{"pages", Policy{MaxPages: 2}, Info{Kind: KindDocument, MIMEType: PDF, Pages: 3}, false},
+		{"at pages", Policy{MaxPages: 3}, Info{Kind: KindDocument, MIMEType: PDF, Pages: 3}, true},
+		{"unknown pages", Policy{MaxPages: 3}, Info{Kind: KindDocument, MIMEType: PDF}, false},
+		{"docx has no pages", Policy{MaxPages: 3}, Info{Kind: KindDocument, MIMEType: DOCX}, true},
+		{"document wildcard", Policy{Types: []string{"document/*"}}, Info{Kind: KindDocument, MIMEType: PDF}, true},
 		{"unknown duration", Policy{MaxDuration: time.Minute}, Info{Kind: KindAudio, MIMEType: MP4}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

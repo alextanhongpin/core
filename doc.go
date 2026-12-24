@@ -58,6 +58,6 @@
 // MHTML archive parsing:
 // https://pkg.go.dev/github.com/alextanhongpin/core/text/mhtml
 //
-// Image and audio retrieval, validation, and normalization:
+// Image, audio, and document retrieval, validation, and normalization:
 // https://pkg.go.dev/github.com/alextanhongpin/core/media
 package core
