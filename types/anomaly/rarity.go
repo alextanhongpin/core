@@ -16,7 +16,9 @@ type RarityConfig struct {
 	// that old behavior fades. Default 1,000,000.
 	History int
 	// Width and Depth size the sketch, which takes 4*Width*Depth bytes.
-	// Defaults 16384 and 4 (256 KiB).
+	// Defaults 65536 and 4 (1 MiB). Unusual actions are missed when the sketch
+	// is too full: at depth 4, keep Width at least 3 times the number of
+	// distinct actors, actions, and actor-action pairs to miss under 1%.
 	Width, Depth int
 }
 
@@ -35,7 +37,7 @@ type Rarity struct {
 func NewRarity(cfg RarityConfig) (*Rarity, error) {
 	if cfg.Width == 0 {
 		// Every actor-action pair is counted, so this needs more room than Burst.
-		cfg.Width = 16384
+		cfg.Width = 65536
 	}
 	width, depth, err := sketchSize(cfg.Width, cfg.Depth)
 	if err != nil {

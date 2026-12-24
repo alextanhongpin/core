@@ -190,8 +190,18 @@ func TestRarityManyActors(t *testing.T) {
 	if flagged > 0 {
 		t.Fatalf("flagged %d of %d ordinary events", flagged, n)
 	}
-	if got := r.Add("user-1", "admin.delete"); got <= 12 {
-		t.Fatalf("got %v, want above 12", got)
+
+	// About 25,000 distinct keys fill the default sketch enough to hide 1% of
+	// unusual actions. Hashing is randomly seeded, so allow a wide margin.
+	const tries = 500
+	var missed int
+	for i := range tries {
+		if r.Add(fmt.Sprint("user-", i), "admin.delete") <= 12 {
+			missed++
+		}
+	}
+	if missed > tries/20 {
+		t.Fatalf("missed %d of %d unusual actions", missed, tries)
 	}
 }
 

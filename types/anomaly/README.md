@@ -6,7 +6,7 @@ however many users or actions it sees.
 | Detector | Question it answers | Example | Default memory |
 | --- | --- | --- | --- |
 | `Burst` | Is this key far busier than usual? | A user who makes 20 requests a minute makes 500. | 64 KiB |
-| `Rarity` | Is this action unusual for this actor? | A support agent exports the user table for the first time. | 256 KiB |
+| `Rarity` | Is this action unusual for this actor? | A support agent exports the user table for the first time. | 1 MiB |
 
 **Use it for:** flagging events to log, review, or challenge.
 
@@ -54,6 +54,26 @@ detect := func(next http.Handler) http.Handler {
 handlers you register, not the mux. Use route patterns such as
 `GET /orders/{id}` as actions. Raw URLs make almost every action look new.
 
+## Sample use cases
+
+What you count matters more than the settings. Pick the key, or the actor and
+action, to match the behavior you want to catch:
+
+| To catch | Call | Notes |
+| --- | --- | --- |
+| Scraping or a leaked API key | `burst.Add(apiKeyID)` | Use the key's ID, not the secret, so it is safe to log. |
+| Password guessing from one address | `failures.Add(ip)` on failed logins only | Lower `Floor` to about 3; a few typos are normal. |
+| Password guessing against one account | `failures.Add(username)` on failed logins only | Also catches attempts spread over many addresses. |
+| Spam: mass invites, comments, or follows | `burst.Add(userID + ":invite.send")` | Including the action gives each one its own baseline. |
+| Abuse of one endpoint, such as password reset | `burst.Add(r.Pattern)` | Set `Floor` near the endpoint's normal traffic. |
+| Possible account takeover | `rarity.Add(userID, country)` at login | Use a threshold around 8; logins are infrequent, so scores stay lower. |
+| Staff acting outside their job | `rarity.Add(role, action)` | New staff are judged by what their colleagues do. |
+| A service calling something new | `rarity.Add(serviceName, "db.users.delete")` | Services repeat themselves, so new actions stand out. |
+
+Use a separate detector for each row, since each needs its own window, floor, or
+history. The failed login, login country, and role cases are runnable in
+[example_test.go](./example_test.go).
+
 ## API
 
 ```go
@@ -71,7 +91,7 @@ func (r *Rarity) Add(actor, action string) float64
 | `BurstConfig.Floor` | 10 | Count per window treated as normal for every key. |
 | `BurstConfig.Now` | `time.Now` | Clock. |
 | `RarityConfig.History` | 1,000,000 | Events after which all counts are halved. |
-| `Width`, `Depth` | 2048 × 4, 16384 × 4 | Sketch size, for `Burst` and `Rarity`. |
+| `Width`, `Depth` | 2048 × 4, 65536 × 4 | Sketch size, for `Burst` and `Rarity`. |
 
 ## Choosing thresholds
 
@@ -95,9 +115,14 @@ threshold that flags a number of events you can review.
   normal, and someone who ramps up slowly can avoid detection.
 - `Burst` does not know about daily or weekly cycles.
 - Counts are approximate. Collisions between keys can only overestimate them,
-  which can hide an anomaly or, less often, raise a false one. Increase `Width`
-  if you have many keys: with `Burst`, a count is too high by more than
-  `2.7 × events per window / Width` with probability below 2% at depth 4.
+  which can hide an anomaly or, less often, raise a false one. Size `Width` for
+  your traffic, assuming depth 4:
+  - `Burst`: a count is too high by more than `2.7 × events per window / Width`
+    with probability below 2%.
+  - `Rarity`: use at least 3 times the number of distinct actors, actions, and
+    actor-action pairs to miss under 1% of unusual actions. The default suits
+    about 20,000, such as 4,000 users with 4 actions each. If it is too small,
+    many are missed without any error.
 - State is held in memory, per process, and lost on restart. Behind a load
   balancer, each replica sees only its share of the traffic.
 - Both detectors are safe for concurrent use.

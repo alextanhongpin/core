@@ -50,3 +50,68 @@ func ExampleRarity() {
 	// bob deletes: false
 	// alice deletes: true
 }
+
+// Detect password guessing by counting only failed logins, per IP address.
+func ExampleBurst_failedLogins() {
+	now := time.Unix(0, 0)
+	failures, err := anomaly.NewBurst(anomaly.BurstConfig{
+		Window: 5 * time.Minute,
+		Floor:  3, // a few typos are normal for anyone
+		Now:    func() time.Time { return now },
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	failures.Add("198.51.100.7") // the first window only learns
+	now = now.Add(5 * time.Minute)
+
+	for attempt := 1; attempt <= 100; attempt++ {
+		if failures.Add("203.0.113.9") > 8 {
+			fmt.Println("challenge 203.0.113.9 after failed attempt", attempt)
+			break
+		}
+	}
+	// Output:
+	// challenge 203.0.113.9 after failed attempt 17
+}
+
+// Detect a possible account takeover by treating the login country as the
+// action.
+func ExampleRarity_loginCountry() {
+	logins, err := anomaly.NewRarity(anomaly.RarityConfig{})
+	if err != nil {
+		panic(err)
+	}
+
+	for range 200 {
+		logins.Add("alice", "SG")
+		logins.Add("bob", "BR")
+	}
+
+	fmt.Println("alice from SG:", logins.Add("alice", "SG") > 8)
+	fmt.Println("alice from BR:", logins.Add("alice", "BR") > 8)
+	// Output:
+	// alice from SG: false
+	// alice from BR: true
+}
+
+// Detect staff acting outside their job by using the role as the actor, so
+// that new staff are judged by what their colleagues do.
+func ExampleRarity_role() {
+	audit, err := anomaly.NewRarity(anomaly.RarityConfig{})
+	if err != nil {
+		panic(err)
+	}
+
+	for range 5000 {
+		audit.Add("support", "ticket.reply")
+		audit.Add("finance", "invoice.export")
+	}
+
+	fmt.Println("support replies:", audit.Add("support", "ticket.reply") > 12)
+	fmt.Println("support exports invoices:", audit.Add("support", "invoice.export") > 12)
+	// Output:
+	// support replies: false
+	// support exports invoices: true
+}
