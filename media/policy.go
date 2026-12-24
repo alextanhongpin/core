@@ -11,7 +11,8 @@ import (
 // zero Policy accepts every supported format.
 type Policy struct {
 	// Types lists accepted MIME types, exactly ("image/png") or by kind
-	// ("image/*"). Empty accepts all supported types.
+	// ("image/*", "audio/*", "document/*", "text/*"). Empty accepts all
+	// supported types, including HTML.
 	Types []string
 
 	// Image limits. MaxPixels bounds Width*Height, and so the memory needed to
@@ -21,6 +22,10 @@ type Policy struct {
 
 	// MaxDuration limits audio. Audio of unknown duration is rejected when set.
 	MaxDuration time.Duration
+
+	// MaxPages limits PDF pages and PPTX slides. A PDF whose page count is
+	// unknown is rejected when set. It does not apply to DOCX and XLSX.
+	MaxPages int
 }
 
 // Validate returns nil if info satisfies the policy. Otherwise the error
@@ -50,6 +55,13 @@ func (p Policy) Validate(info Info) error {
 		}
 		if p.MaxDuration > 0 && info.Duration > p.MaxDuration {
 			reject("duration %s exceeds %s", info.Duration, p.MaxDuration)
+		}
+	case KindDocument:
+		if p.MaxPages > 0 && info.Pages == 0 && info.MIMEType == PDF {
+			reject("page count is unknown")
+		}
+		if p.MaxPages > 0 && info.Pages > p.MaxPages {
+			reject("%d pages exceeds %d", info.Pages, p.MaxPages)
 		}
 	}
 	return errors.Join(errs...)

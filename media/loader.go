@@ -1,6 +1,7 @@
 package media
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -43,7 +44,8 @@ var defaultClient = sync.OnceValue(NewClient)
 // local files, so ref may come from an untrusted caller; use [Loader.ReadFile]
 // for files.
 //
-// The declared content type is ignored in favour of the actual bytes.
+// The type comes from the actual bytes. The declared content type, then the
+// URL's extension, only tell text formats apart, as in [ParseNamed].
 func (l *Loader) Load(ctx context.Context, ref string) (*Media, error) {
 	scheme, rest, _ := strings.Cut(ref, ":")
 	switch strings.ToLower(scheme) {
@@ -57,13 +59,22 @@ func (l *Loader) Load(ctx context.Context, ref string) (*Media, error) {
 
 // Read loads media from r, such as an uploaded multipart file. It does not
 // close r.
-func (l *Loader) Read(r io.Reader) (*Media, error) {
+func (l *Loader) Read(r io.Reader) (*Media, error) { return l.read(r, "") }
+
+// ReadNamed is like [Loader.Read], but uses the extension of name, such as the
+// file name of an upload, to tell text formats apart as in [ParseNamed]. The
+// name is not opened.
+func (l *Loader) ReadNamed(r io.Reader, name string) (*Media, error) {
+	return l.read(r, textHintFromName(name))
+}
+
+func (l *Loader) read(r io.Reader, textHint string) (*Media, error) {
 	limit := l.maxBytes()
 	data, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("media: read: %w", err)
 	}
-	return l.parse(data)
+	return l.parse(data, textHint)
 }
 
 // ReadFile loads the named file from fsys. For names from untrusted callers,
@@ -74,7 +85,7 @@ func (l *Loader) ReadFile(fsys fs.FS, name string) (*Media, error) {
 		return nil, fmt.Errorf("media: open: %w", err)
 	}
 	defer f.Close()
-	return l.Read(f)
+	return l.ReadNamed(f, name)
 }
 
 func (l *Loader) maxBytes() int64 {
@@ -88,11 +99,11 @@ func (l *Loader) tooLarge() error {
 	return fmt.Errorf("%w: limit is %d bytes", ErrTooLarge, l.maxBytes())
 }
 
-func (l *Loader) parse(data []byte) (*Media, error) {
+func (l *Loader) parse(data []byte, textHint string) (*Media, error) {
 	if int64(len(data)) > l.maxBytes() {
 		return nil, l.tooLarge()
 	}
-	m, err := Parse(data)
+	m, err := parse(data, textHint)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +136,7 @@ func (l *Loader) loadData(rest string) (*Media, error) {
 			return nil, fmt.Errorf("%w: bad base64: %w", ErrInvalidRef, err)
 		}
 	}
-	return l.parse(data)
+	return l.parse(data, textHintFromType(meta))
 }
 
 func (l *Loader) loadHTTP(ctx context.Context, ref string) (*Media, error) {
@@ -159,5 +170,6 @@ func (l *Loader) loadHTTP(ctx context.Context, ref string) (*Media, error) {
 	if resp.ContentLength > l.maxBytes() {
 		return nil, l.tooLarge()
 	}
-	return l.Read(resp.Body)
+	hint := cmp.Or(textHintFromType(resp.Header.Get("Content-Type")), textHintFromName(req.URL.Path))
+	return l.read(resp.Body, hint)
 }

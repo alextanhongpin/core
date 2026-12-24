@@ -7,10 +7,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"os"
-	"os/exec"
 	"time"
 )
 
@@ -64,41 +62,23 @@ func NormalizeAudio(ctx context.Context, m *Media, opts AudioOptions) (*Media, e
 		return nil, fmt.Errorf("media: normalize audio: %w", err)
 	}
 
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, cmp.Or(opts.FFmpegPath, "ffmpeg"),
+	var out bytes.Buffer
+	out.Write(make([]byte, wavHeaderSize)) // filled in once the size is known
+	err = runTool(ctx, nil, &out, limit, cmp.Or(opts.FFmpegPath, "ffmpeg"),
 		"-nostdin", "-v", "error",
 		"-protocol_whitelist", "file", "-f", demuxer, "-i", "file:"+in.Name(),
 		"-map", "0:a:0", "-ac", fmt.Sprint(channels), "-ar", fmt.Sprint(rate),
 		"-f", "s16le", "pipe:1")
-	cmd.WaitDelay = 5 * time.Second
-	stderr := &headWriter{max: 1024}
-	cmd.Stderr = stderr
-	stdout, err := cmd.StdoutPipe()
+	if _, ok := errors.AsType[*toolError](err); ok {
+		return nil, fmt.Errorf("%w: %w", ErrMalformed, err)
+	}
+	if errors.Is(err, errOutputLimit) {
+		return nil, fmt.Errorf("%w: decoded audio is longer than %s", ErrTooLarge, maxDuration)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("media: normalize audio: %w", err)
 	}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("media: normalize audio: %w", err)
-	}
-	var out bytes.Buffer
-	out.Write(make([]byte, wavHeaderSize)) // filled in once the size is known
-	n, readErr := io.Copy(&out, io.LimitReader(stdout, limit+1))
-	if n > limit {
-		cancel()
-		_ = cmd.Wait()
-		return nil, fmt.Errorf("%w: decoded audio is longer than %s", ErrTooLarge, maxDuration)
-	}
-	if err := cmd.Wait(); err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("media: normalize audio: %w", ctx.Err())
-		}
-		return nil, fmt.Errorf("%w: ffmpeg: %w: %s", ErrMalformed, err, bytes.TrimSpace(stderr.buf))
-	}
-	if readErr != nil {
-		return nil, fmt.Errorf("media: normalize audio: %w", readErr)
-	}
-	if n == 0 {
+	if out.Len() == wavHeaderSize {
 		return nil, malformed(m.info.MIMEType, "no audio samples")
 	}
 	putWAVHeader(out.Bytes(), rate, channels)
@@ -122,15 +102,4 @@ func putWAVHeader(wav []byte, rate, channels int) {
 	le.PutUint16(wav[34:], 16)
 	copy(wav[36:], "data")
 	le.PutUint32(wav[40:], uint32(len(wav)-wavHeaderSize))
-}
-
-// headWriter keeps the first max bytes and discards the rest.
-type headWriter struct {
-	buf []byte
-	max int
-}
-
-func (w *headWriter) Write(p []byte) (int, error) {
-	w.buf = append(w.buf, p[:min(len(p), w.max-len(w.buf))]...)
-	return len(p), nil
 }

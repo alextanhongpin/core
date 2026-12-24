@@ -89,7 +89,7 @@ func main() {
 | Coordinate replicas using Redis | [dsync](dsync/) |
 | Transform, filter, or group slices | [types/list](types/list/) |
 | Encrypt data so it stays safe against quantum computers | [crypto/pqc](crypto/pqc/) |
-| Fetch, validate, resize, and standardize images and audio | [media](media/) |
+| Fetch, validate, and standardize images, audio, and documents | [media](media/) |
 
 ## Errors and pitfalls
 
@@ -150,7 +150,7 @@ are safe to repeat.
 - Hybrid ML-KEM-768 + X25519 public-key encryption (HPKE) with self-describing envelopes and key rotation.
 
 ### media
-- Image and audio retrieval, format detection, policy validation, and normalization (image resizing, WAV conversion).
+- Image, audio, document, and text retrieval, format detection, policy validation, normalization (image resizing, WAV conversion), and text extraction.
 
 ### codec/yaml
 - YAML loading with `!include` and `!merge`, confined to the root directory.

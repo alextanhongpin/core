@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/alextanhongpin/core/media"
@@ -39,4 +40,22 @@ func ExampleLoader_Load_rejected() {
 	_, err := loader.Load(context.Background(), "http://169.254.169.254/latest/meta-data")
 	fmt.Println(errors.Is(err, media.ErrBlockedAddress))
 	// Output: true
+}
+
+// Accept a document upload and read its text.
+func ExampleExtractText() {
+	loader := &media.Loader{
+		Policy: media.Policy{Types: []string{media.PDF, media.DOCX, media.Markdown}, MaxPages: 100},
+	}
+	// The name only tells text formats apart; the type comes from the bytes.
+	m, err := loader.ReadNamed(strings.NewReader("# Hello\r\n"), "notes.md")
+	if err != nil {
+		log.Fatal(err)
+	}
+	text, err := media.ExtractText(context.Background(), m, media.TextOptions{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%s %q\n", m.Info().MIMEType, text)
+	// Output: text/markdown "# Hello\n"
 }
