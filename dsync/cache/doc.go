@@ -3,9 +3,8 @@
 //
 // The package has two layers:
 //
-//   - Storage backends that store raw bytes: [Redis] (shared, networked),
-//     [File] (one JSON snapshot file) and [FS] (one file per key in a
-//     directory). All implement [Storage].
+//   - Storage backends that store raw bytes: [Redis] (shared, networked) and
+//     [FS] (one file per key in a directory). Both implement [Storage].
 //   - [Cache], a typed wrapper that encodes values with a [Codec] (JSON by
 //     default) before handing them to a backend. [GoFunc] memoizes a function
 //     in any backend.
@@ -29,6 +28,5 @@
 // forever.
 //
 // CompareAndSwap and CompareAndDelete on [Redis] require Redis 8.4 or newer
-// (SET IFDEQ and DELEX). [File] uses flock(2) and only builds on Unix-like
-// systems.
+// (SET IFDEQ and DELEX).
 package cache

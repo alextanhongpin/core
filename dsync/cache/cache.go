@@ -4,33 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"strings"
 	"time"
 )
 
-// Separator builds and parses composite keys such as "users:42".
-//
-//	sep := cache.Separator(':')
-//	key := sep.Join("users", "42") // "users:42"
-//	parts := sep.Split(key)        // ["users" "42"]
-type Separator rune
-
-// Join joins s with the separator.
-func (sep Separator) Join(s ...string) string {
-	return strings.Join(s, string(sep))
-}
-
-// Split splits s on the separator.
-func (sep Separator) Split(s string) []string {
-	return strings.Split(s, string(sep))
-}
-
-var _ cache[any] = (*Cache[any])(nil)
+var _ Storage[any] = (*Cache[any])(nil)
 
 // Config configures a [Cache].
 type Config struct {
-	// Storage is the byte backend, for example [NewRedis], [NewFile] or
-	// [NewFS]. Required. The Cache does not copy it: [Cache.Close] calls
+	// Storage is the byte backend, for example [NewRedis] or [NewFS].
+	// Required. The Cache does not copy it: [Cache.Close] calls
 	// Storage.Close, so close only one of them when several caches share a
 	// backend.
 	Storage Storage[[]byte]
@@ -43,7 +25,7 @@ type Config struct {
 // WithDefaults returns a copy of c with unset optional fields filled in.
 func (c Config) WithDefaults() Config {
 	if c.Codec == nil {
-		c.Codec = NewJSONCodec()
+		c.Codec = JSONCodec{}
 	}
 	return c
 }
@@ -63,7 +45,7 @@ func (c Config) Validate() error {
 // [Codec]. It is safe for concurrent use. Its methods behave like the
 // corresponding [Storage] methods; see there for TTL and error conventions.
 type Cache[T any] struct {
-	storage C[[]byte]
+	storage Storage[[]byte]
 	codec   Codec
 }
 
@@ -220,7 +202,7 @@ func (c *Cache[T]) TTL(ctx context.Context, key string) (time.Duration, error) {
 // LoadOrCreate returns the cached value for key (loaded=true). On a miss it
 // calls create, stores the result with the TTL create returns, and returns it
 // (loaded=false). Concurrent callers in the same process share one create
-// call. To run create once across processes, use the Cache type in
+// call, which may outlive the first caller; see [Storage]. To run create once across processes, use the Cache type in
 // github.com/alextanhongpin/core/dsync/singleflight.
 func (c *Cache[T]) LoadOrCreate(ctx context.Context, key string, create func(context.Context, string) (T, time.Duration, error)) (value T, loaded bool, err error) {
 	b, loaded, err := c.storage.LoadOrCreate(ctx, key, func(ctx context.Context, key string) ([]byte, time.Duration, error) {

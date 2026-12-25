@@ -20,7 +20,8 @@ const LibraryName = "circuitbreaker"
 
 // Setup installs the breaker's Lua functions into Redis using
 // FUNCTION LOAD REPLACE. It must succeed before Do or SetStatus is used.
-// Redis 7.4 or newer is required (hash-field expiration).
+// Redis 7.4 or newer is required (hash-field expiration); Setup returns an
+// error if the server lacks the HPEXPIRE command.
 //
 // Setup is idempotent: calling it at every application start is safe and
 // recommended, because it also upgrades the functions after a new release
@@ -33,9 +34,7 @@ func Setup(ctx context.Context, client redis.UniversalClient) error {
 	if isNil(client) {
 		return fmt.Errorf("circuitbreaker: nil client")
 	}
-	load := func(ctx context.Context, c *redis.Client) error {
-		return c.FunctionLoadReplace(ctx, code).Err()
-	}
+	load := func(ctx context.Context, c *redis.Client) error { return install(ctx, c) }
 	var err error
 	switch c := client.(type) {
 	case *redis.ClusterClient:
@@ -43,12 +42,23 @@ func Setup(ctx context.Context, client redis.UniversalClient) error {
 	case *redis.Ring:
 		err = c.ForEachShard(ctx, load)
 	default:
-		err = client.FunctionLoadReplace(ctx, code).Err()
+		err = install(ctx, client)
 	}
 	if err != nil {
 		return fmt.Errorf("circuitbreaker: setup: %w", err)
 	}
 	return nil
+}
+
+func install(ctx context.Context, client redis.UniversalClient) error {
+	// Without HPEXPIRE the functions load but fail on every commit, so the
+	// breaker would never open. If the check itself fails (COMMAND may be
+	// restricted), carry on: loading reports any connection problem.
+	info, err := client.Do(ctx, "COMMAND", "INFO", "HPEXPIRE").Slice()
+	if err == nil && (len(info) == 0 || info[0] == nil) {
+		return errors.New("the server has no HPEXPIRE command, Redis 7.4 or newer is required")
+	}
+	return client.FunctionLoadReplace(ctx, code).Err()
 }
 
 // ErrNotSetup is returned (wrapped) by Do and SetStatus when the Lua

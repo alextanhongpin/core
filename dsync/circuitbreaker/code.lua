@@ -11,7 +11,8 @@
 --               one and the Redis time in ms); results from calls admitted in
 --               another generation are ignored (missing = 0)
 --   counter     failure weight (CLOSED) or successes (HALF_OPEN); the field
---               expires after the failure/success period without updates
+--               expires one failure period after the first failure, or one
+--               success period after the latest success
 --   timeout     Redis time in ms when an OPENED breaker may go HALF_OPEN
 --
 -- After a transition to CLOSED, status and generation expire after the open
@@ -33,7 +34,9 @@ end
 local function transition(key, status, timeout)
 	local now = now_ms()
 	-- Time-based generations stay unique even after the hash has expired and
-	-- been recreated, so a stale result can never match a later generation.
+	-- been recreated. The exception is generation 0, which every missing hash
+	-- has: a call admitted without a hash still counts if the breaker opens,
+	-- closes and expires before the call ends.
 	local generation = tonumber(redis.call("HGET", key, "generation") or 0)
 	redis.call("HSET", key, "generation", math.max(generation + 1, now), "status", status)
 	redis.call("HDEL", key, "counter", "timeout")
@@ -103,7 +106,14 @@ local function commit(keys, args)
 	end
 
 	local total = redis.call("HINCRBY", key, "counter", increment)
-	redis.call("HPEXPIRE", key, ttl, "FIELDS", 1, "counter")
+	if status == CLOSED then
+		-- NX: later failures must not extend the window, or a steady trickle
+		-- of errors would add up to the threshold at any error rate.
+		redis.call("HPEXPIRE", key, ttl, "NX", "FIELDS", 1, "counter")
+	else
+		-- Each success extends the period, so slow probe traffic can close.
+		redis.call("HPEXPIRE", key, ttl, "FIELDS", 1, "counter")
+	end
 	if total >= threshold then
 		if status == CLOSED then
 			return transition(key, OPENED, timeout)

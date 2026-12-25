@@ -28,11 +28,6 @@ type Decoder interface {
 // JSONCodec encodes values with encoding/json. It is the default Codec.
 type JSONCodec struct{}
 
-// NewJSONCodec returns a JSONCodec.
-func NewJSONCodec() *JSONCodec {
-	return new(JSONCodec)
-}
-
 // NewEncoder returns a json.Encoder writing to w.
 func (j JSONCodec) NewEncoder(w io.Writer) Encoder {
 	return json.NewEncoder(w)
@@ -46,11 +41,6 @@ func (j JSONCodec) NewDecoder(r io.Reader) Decoder {
 // GobCodec encodes values with encoding/gob. Unlike JSON it supports
 // non-string map keys, but the bytes are only readable from Go.
 type GobCodec struct{}
-
-// NewGobCodec returns a GobCodec.
-func NewGobCodec() *GobCodec {
-	return new(GobCodec)
-}
 
 // NewEncoder returns a gob.Encoder writing to w.
 func (g GobCodec) NewEncoder(w io.Writer) Encoder {

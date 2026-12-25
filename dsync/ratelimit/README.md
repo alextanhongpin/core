@@ -156,7 +156,7 @@ Each call runs one Lua function inside Redis (`rl_fixed_window` or `rl_gcra`). I
 Limit=3  |■■■ denied denied|■■■ ...      (window = Period, starts at 1st request)
 ```
 
-**GCRA (Generic Cell Rate Algorithm).** Each request "costs" `interval = Period/Limit` of time. The key stores a *theoretical arrival time* (TAT), which is when the key would be fully idle again. A request is allowed if `TAT - now <= (Burst+1-n) × interval`. When it is admitted, TAT moves forward by `n × interval`. The key expires when TAT is reached, so idle keys cost nothing.
+**GCRA (Generic Cell Rate Algorithm).** Each request "costs" `interval = Period/Limit` of time. The key stores a *theoretical arrival time* (TAT), which is when the key would be fully idle again. A request is allowed if `TAT - now <= (Burst+1-n) × interval`. When it is admitted, TAT moves forward by `n × interval`. `interval` is rounded down to a multiple of 1/2048 ms, which makes the sustained rate at most 0.05% higher than configured. The key expires when TAT is reached, so idle keys cost nothing.
 
 ```
 Limit=5/s, Burst=2: interval=200ms, up to 3 instantly, then 1 every 200ms

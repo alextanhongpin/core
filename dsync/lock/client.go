@@ -13,7 +13,9 @@ import (
 // with the stored owner. Client is the Redis implementation; tests can supply
 // a fake.
 type Backend interface {
-	// Lock creates key owned by token for ttl. It returns ErrLocked if key exists.
+	// Lock creates key owned by token for ttl. It returns ErrLocked if another
+	// token owns key. If token already owns it, Lock resets the ttl and succeeds,
+	// so that a client may safely resend the command after losing a reply.
 	Lock(ctx context.Context, key, token string, ttl time.Duration) error
 	// Extend resets key's ttl if token still owns it, otherwise ErrLocked.
 	Extend(ctx context.Context, key, token string, ttl time.Duration) error
@@ -41,28 +43,37 @@ func NewClient(client *redis.Client) *Client {
 	}
 }
 
-// Lock runs SET key token NX PX ttl. It returns ErrLocked if key already exists.
+// Lock runs SET key token NX GET PX ttl. It returns ErrLocked if another token
+// owns key. If token already owns it, Lock extends the lease to ttl instead.
 func (c *Client) Lock(ctx context.Context, key, token string, ttl time.Duration) error {
-	ok, err := c.Client.SetNX(ctx, key, token, ttl).Result()
+	owner, err := c.Client.SetArgs(ctx, key, token, redis.SetArgs{
+		Mode: string(redis.NX),
+		Get:  true,
+		TTL:  ttl,
+	}).Result()
+	if errors.Is(err, redis.Nil) {
+		return nil // The key did not exist, so it was set.
+	}
 	if err != nil {
 		return err
 	}
-	if !ok {
+	if owner != token {
 		return ErrLocked
 	}
-	return nil
+	// go-redis resends a command when it loses the reply, so this is most
+	// likely our own first attempt. Its ttl started earlier; restart it.
+	return c.Extend(ctx, key, token, ttl)
 }
 
 // Unlock deletes key only if it still holds token (DELEX key IFDEQ digest).
-// It returns ErrExpired if the key is gone or owned by another token.
+// It returns ErrExpired if the key is gone or owned by another token. That
+// includes a key deleted by this very call, if go-redis lost the first reply
+// and resent the command.
 func (c *Client) Unlock(ctx context.Context, key, token string) error {
 	n, err := c.Client.DelExArgs(ctx, key, redis.DelExArgs{
 		Mode:        "IFDEQ",
 		MatchDigest: helper.DigestString(token),
 	}).Result()
-	if errors.Is(err, redis.Nil) {
-		return ErrLocked
-	}
 	if err != nil {
 		return err
 	}

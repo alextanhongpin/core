@@ -23,12 +23,16 @@ type Config struct {
 }
 
 // DefaultRetryable retries errors other than cancellation and deadline errors.
+// To retry attempts that hit their own timeout, use a policy that accepts
+// context.DeadlineExceeded, such as NonRetryableErrors.
 func DefaultRetryable(err error) (error, bool) {
 	return err, !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
 }
 
 // NonRetryableErrors preserves err and rejects it if any target matches through
 // wrapping or joining. The targets are copied so later slice changes are safe.
+// Unlike DefaultRetryable it retries context.DeadlineExceeded from an attempt's
+// own timeout; list it as a target to prevent that.
 func NonRetryableErrors(targets ...error) func(error) (error, bool) {
 	targets = slices.Clone(targets)
 	return func(err error) (error, bool) {

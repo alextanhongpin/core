@@ -3,41 +3,45 @@ package cache
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/redis/go-redis/v9/helper"
 	"golang.org/x/sync/singleflight"
 )
 
-const indexFile = ".index"
+// expirySize is the length of the header of each value file: the expiry as
+// big-endian Unix nanoseconds, 0 for no expiry.
+const expirySize = 8
 
 // FS is a [Storage] that stores each value as its own file in a directory.
-// File names are a 64-bit hash of the key; expiry times are kept in an
-// ".index" JSON file in the same directory. It suits larger values (such as
-// memoized results with [GoFunc]) that should survive restarts.
+// File names are the SHA-256 of the key, and each file holds the expiry
+// followed by the value. It suits larger values (such as memoized results with
+// [GoFunc]) that should survive restarts.
 //
 // FS is safe for concurrent use within one process but does no
 // cross-process locking: only one FS may use a directory at a time. Each file
-// is replaced atomically (temp file, fsync, rename), but a value file and the
-// index are written separately, so a crash between them can leave a value
-// without its expiry.
+// is replaced atomically (temp file, fsync, rename), so a crash leaves either
+// the old entry or the new one.
 type FS struct {
 	group  singleflight.Group
 	root   *os.Root
 	mu     sync.Mutex
-	data   map[string]time.Time
 	closed bool
 }
 
-var _ cache[[]byte] = (*FS)(nil)
+// fsEntry is a decoded value file. A zero expiresAt means no expiry.
+type fsEntry struct {
+	val       []byte
+	expiresAt time.Time
+}
+
+var _ Storage[[]byte] = (*FS)(nil)
 
 // NewFS opens dir (creating it if needed) as an FS store.
 func NewFS(dir string) (*FS, error) {
@@ -48,26 +52,7 @@ func NewFS(dir string) (*FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	data := make(map[string]time.Time)
-	b, err := root.ReadFile(indexFile)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, errors.Join(err, root.Close())
-	}
-
-	if len(b) > 0 {
-		err = json.Unmarshal(b, &data)
-		if err != nil {
-			return nil, errors.Join(err, root.Close())
-		}
-	}
-	if data == nil {
-		data = make(map[string]time.Time)
-	}
-
-	return &FS{
-		root: root,
-		data: data,
-	}, nil
+	return &FS{root: root}, nil
 }
 
 // Close closes the directory. Calls after Close return [ErrClosed]. Close is
@@ -91,7 +76,7 @@ func (f *FS) Load(ctx context.Context, key string) ([]byte, error) {
 		return nil, err
 	}
 
-	return val.Val, nil
+	return val.val, nil
 }
 
 // Store writes key's value. ttl <= 0 means no expiry.
@@ -129,7 +114,7 @@ func (f *FS) LoadOrStore(ctx context.Context, key string, value []byte, ttl time
 
 	v, err := f.load(key)
 	if err == nil {
-		return v.Val, true, nil
+		return v.val, true, nil
 	}
 
 	if !errors.Is(err, ErrNotExist) {
@@ -146,45 +131,9 @@ func (f *FS) LoadOrStore(ctx context.Context, key string, value []byte, ttl time
 
 // LoadOrCreate coalesces local fills per key without holding the storage
 // mutex during create. Factories may access other keys, but must not recursively
-// fill the same key. Followers share the leader's context and wait for it.
+// fill the same key. A fill may outlive the first caller; see [Storage].
 func (f *FS) LoadOrCreate(ctx context.Context, key string, create func(context.Context, string) ([]byte, time.Duration, error)) ([]byte, bool, error) {
-	if err := context.Cause(ctx); err != nil {
-		return nil, false, err
-	}
-	curr, err := f.Load(ctx, key)
-	if err == nil {
-		return curr, true, nil
-	}
-	if !errors.Is(err, ErrNotExist) {
-		return nil, false, err
-	}
-	if create == nil {
-		return nil, false, errors.New("cache: create is required")
-	}
-	created := false
-	result, err, _ := f.group.Do(key, func() (any, error) {
-		curr, err := f.Load(ctx, key)
-		if err == nil {
-			return curr, nil
-		}
-		if !errors.Is(err, ErrNotExist) {
-			return nil, err
-		}
-		value, ttl, err := create(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-		if err := context.Cause(ctx); err != nil {
-			return nil, err
-		}
-		curr, loaded, err := f.LoadOrStore(ctx, key, value, ttl)
-		created = err == nil && !loaded
-		return curr, err
-	})
-	if err != nil {
-		return nil, false, err
-	}
-	return slices.Clone(result.([]byte)), !created, nil
+	return loadOrCreate(ctx, &f.group, f, key, create)
 }
 
 // LoadAndDelete returns and deletes the value for key, or returns
@@ -202,7 +151,7 @@ func (f *FS) LoadAndDelete(ctx context.Context, key string) (value []byte, err e
 		return nil, err
 	}
 
-	return v.Val, nil
+	return v.val, nil
 }
 
 // CompareAndDelete deletes key only if its value equals old. It returns
@@ -216,7 +165,7 @@ func (f *FS) CompareAndDelete(ctx context.Context, key string, old []byte) error
 		return err
 	}
 
-	if !bytes.Equal(v.Val, old) {
+	if !bytes.Equal(v.val, old) {
 		return ErrNotExist
 	}
 
@@ -230,15 +179,11 @@ func (f *FS) CompareAndSwap(ctx context.Context, key string, old, value []byte, 
 	defer f.mu.Unlock()
 
 	v, err := f.load(key)
-	// NOTE: This is to follow the redis implementation.
-	if errors.Is(err, ErrNotExist) {
-		return ErrNotExist
-	}
 	if err != nil {
 		return err
 	}
 
-	if !bytes.Equal(v.Val, old) {
+	if !bytes.Equal(v.val, old) {
 		return ErrNotExist
 	}
 
@@ -267,10 +212,10 @@ func (f *FS) TTL(ctx context.Context, key string) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
-	if v.ExpiresAt.IsZero() {
+	if v.expiresAt.IsZero() {
 		return -1, nil
 	}
-	return time.Until(v.ExpiresAt), nil
+	return time.Until(v.expiresAt), nil
 }
 
 // Expire sets a new TTL on an existing key; ttl <= 0 deletes it. It returns
@@ -286,20 +231,22 @@ func (f *FS) Expire(ctx context.Context, key string, ttl time.Duration) error {
 	if ttl <= 0 {
 		return f.delete(key)
 	}
-	f.data[v.Key] = time.Now().Add(ttl)
-	return f.saveIndex()
+	return f.save(key, v.val, ttl)
 }
 
-// Delete removes keys and returns how many value files existed.
+// Delete removes keys and returns how many existed.
 func (f *FS) Delete(ctx context.Context, keys ...string) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	var count int64
 	for _, key := range keys {
-		err := f.delete(key)
-		if errors.Is(err, os.ErrNotExist) {
+		_, err := f.load(key) // removes key if it has expired
+		if errors.Is(err, ErrNotExist) {
 			continue
+		}
+		if err == nil {
+			err = f.delete(key)
 		}
 		if err != nil {
 			return count, err
@@ -328,80 +275,67 @@ func (f *FS) Size(ctx context.Context) (int, error) {
 	}
 	count := 0
 	for _, entry := range entries {
-		// Value files are named by a decimal hash; skip the index and temp
-		// files, which start with a dot.
-		if !entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+		// Skip anything not written by save, such as temp files.
+		if !entry.IsDir() && len(entry.Name()) == len(fileName("")) {
 			count++
 		}
 	}
 	return count, nil
 }
 
-func (f *FS) load(key string) (*Event, error) {
+func (f *FS) load(key string) (*fsEntry, error) {
 	if f.closed {
 		return nil, ErrClosed
 	}
-	original := key
-	key = fmt.Sprint(helper.DigestString(key))
-	b, err := f.root.ReadFile(key)
+	b, err := f.root.ReadFile(fileName(key))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotExist
 	}
 	if err != nil {
 		return nil, err
 	}
-
-	it := &Event{
-		Key:       key,
-		Val:       b,
-		ExpiresAt: f.data[key],
+	if len(b) < expirySize {
+		return nil, ErrNotExist // Not written by save; the next save replaces it.
 	}
 
-	if it.IsExpired() {
-		if err := f.delete(original); err != nil {
-			return nil, err
+	e := &fsEntry{val: b[expirySize:]}
+	if ns := binary.BigEndian.Uint64(b); ns != 0 {
+		e.expiresAt = time.Unix(0, int64(ns))
+		if !time.Now().Before(e.expiresAt) {
+			if err := f.delete(key); err != nil {
+				return nil, err
+			}
+			return nil, ErrNotExist
 		}
-		return nil, ErrNotExist
 	}
-
-	return it, nil
+	return e, nil
 }
 
 func (f *FS) delete(key string) error {
 	if f.closed {
 		return ErrClosed
 	}
-	key = fmt.Sprint(helper.DigestString(key))
-	if err := f.root.Remove(key); err != nil {
-		return err
-	}
-	delete(f.data, key)
-	return f.saveIndex()
+	return f.root.Remove(fileName(key))
 }
 
 func (f *FS) save(key string, value []byte, ttl time.Duration) error {
-	key = fmt.Sprint(helper.DigestString(key))
 	if f.closed {
 		return ErrClosed
 	}
+	var expiresAt uint64
 	if ttl > 0 {
-		f.data[key] = time.Now().Add(ttl)
-	} else {
-		delete(f.data, key)
+		expiresAt = uint64(time.Now().Add(ttl).UnixNano())
 	}
-	return errors.Join(f.writeFile(key, value), f.saveIndex())
+	b := binary.BigEndian.AppendUint64(make([]byte, 0, expirySize+len(value)), expiresAt)
+	return f.writeFile(fileName(key), append(b, value...))
 }
 
-func (f *FS) saveIndex() error {
-	b, err := json.Marshal(f.data)
-	if err != nil {
-		return err
-	}
-	return f.writeFile(indexFile, b)
+func fileName(key string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 }
 
 // writeFile replaces name atomically: it writes a temp file, syncs it and
-// renames it over name, so a crash never leaves a truncated value or index.
+// renames it over name, so a crash never leaves a truncated entry.
 func (f *FS) writeFile(name string, b []byte) (err error) {
 	tmp := fmt.Sprintf(".tmp-%x", rand.Uint64())
 	file, err := f.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)

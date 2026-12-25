@@ -47,7 +47,8 @@ type Cache[T any] struct {
 }
 
 // NewCache returns a Cache for values of type T stored through client. The
-// caller keeps ownership of client and must close it after all calls finish.
+// caller keeps ownership of client. Closing it while a fill whose caller gave up
+// is still running makes that fill fail.
 // T must round-trip through encoding/json.
 func NewCache[T any](client *redis.Client, cfg CacheConfig) (*Cache[T], error) {
 	cfg = cfg.WithDefaults()
@@ -80,7 +81,15 @@ func MustNewCache[T any](client *redis.Client, cfg CacheConfig) *Cache[T] {
 // remote waiters that read the value the leader stored, and a leader that found
 // the value already stored when it rechecked. On error, loaded is false.
 //
-// If the leader's getter fails, callers on the same Cache get its error, while
+// LoadOrStore returns as soon as ctx ends. A getter that is already running then
+// gets 30 more seconds to finish and store the value for later callers. Its
+// context keeps ctx's values but not its cancellation, so getter must not use
+// anything that ends with the request, such as a transaction. A panic in getter
+// is re-raised in its caller if that is still waiting.
+//
+// If the leader's getter fails, callers on the same Cache get its error (unless
+// the fill ran out of time after its caller gave up; another caller then takes
+// over), while
 // callers in other processes find no value and retry the fill, becoming the
 // leader themselves if the lease is free. They return redis.Nil only after
 // three leaders in other processes in a row finished without storing a value.
@@ -106,7 +115,7 @@ func (c *Cache[T]) LoadOrStore(ctx context.Context, key string, getter func(ctx 
 
 	for attempt := 1; ; attempt++ {
 		created := false
-		did, err := c.group.Do(ctx, fmt.Sprintf("%s:%s", key, c.cfg.Suffix), func(ctx context.Context) error {
+		did, err := c.group.doFill(ctx, fmt.Sprintf("%s:%s", key, c.cfg.Suffix), func(ctx context.Context) error {
 			if _, err := c.load(ctx, key); err == nil {
 				return nil
 			} else if !errors.Is(err, redis.Nil) {

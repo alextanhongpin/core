@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/alextanhongpin/core/dsync/cache"
@@ -67,24 +66,6 @@ func ExampleCache_LoadOrCreate() {
 	// hello true <nil>
 }
 
-// Persist a small cache in one JSON file.
-func ExampleNewFile() {
-	ctx := context.Background()
-	dir, _ := os.MkdirTemp("", "cache")
-	defer os.RemoveAll(dir)
-
-	f, err := cache.NewFile(filepath.Join(dir, "cache.json"))
-	if err != nil {
-		panic(err)
-	}
-	defer f.Close() // releases the file lock
-
-	_ = f.Store(ctx, "token", []byte("secret"), time.Hour)
-	v, err := f.Load(ctx, "token")
-	fmt.Println(string(v), err)
-	// Output: secret <nil>
-}
-
 // Memoize a function on disk: the result survives program restarts.
 func ExampleGoFunc() {
 	ctx := context.Background()
@@ -97,7 +78,7 @@ func ExampleGoFunc() {
 	}
 	defer fs.Close()
 
-	square := cache.GoFunc(func(ctx context.Context, n int) (int, error) {
+	square := cache.GoFunc("square", func(ctx context.Context, n int) (int, error) {
 		fmt.Println("computing", n)
 		return n * n, nil
 	}, fs, nil) // nil codec means JSON
@@ -108,11 +89,4 @@ func ExampleGoFunc() {
 	// computing 4
 	// 16 <nil>
 	// 16 <nil>
-}
-
-func ExampleSeparator() {
-	sep := cache.Separator(':')
-	key := sep.Join("users", "42")
-	fmt.Println(key, sep.Split(key))
-	// Output: users:42 [users 42]
 }

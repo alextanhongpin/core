@@ -84,8 +84,11 @@ did, err := g.Do(ctx, "refresh:prices", func(ctx context.Context) error {
 | Caller | `fn` succeeds | `fn` fails with `e` |
 |--------|---------------|---------------------|
 | Leader (ran `fn`) | `true, nil` | `false, e` |
-| Local waiter (same `Group`) | `false, nil` | `false, e` |
+| Local waiter (same `Group`) | `false, nil` | `false, e`, unless the leader's own `ctx` ended (see below) |
 | Remote waiter (other process / other `Group`) | `false, nil` | `false, nil` (failure is not visible) |
+
+If the leader fails because its own `ctx` ended, local waiters don't inherit that
+error: they start over and one of them becomes the leader.
 
 Any caller can also get `false` with `ErrTimeout`, a context error, a Redis
 error, or a lease-loss error (see [Errors](#errors)). So `did == false, err == nil`
@@ -134,9 +137,9 @@ The caller keeps ownership of `client`: close it after all calls finish.
                               │ acquired (leader)        │ busy (another process leads)
                               ▼                          ▼
                      run fn, renew lease every   SUBSCRIBE to the lease key's channel
-                     3/4 of LockTTL              and poll EXISTS every PollInterval
+                     3/4 of LockTTL              and poll its token every PollInterval
                               │                          │
-                     DELEX lease (if still ours) lease gone → return (false, nil)
+                     DELEX lease (if still ours) lease gone or new token → return (false, nil)
                      PUBLISH channel "ok"  ───►  WaitTTL passed → ErrTimeout
                      return (true, nil), or (false, err) if fn/renew/release failed
 ```
@@ -144,6 +147,7 @@ The caller keeps ownership of `client`: close it after all calls finish.
 - The lease key is `singleflight:lease:` + SHA-256 of your key, so any key works.
 - Renewal and release only act if the lease still holds this caller's token.
 - Pub/Sub wakes waiters quickly; polling covers missed messages and leaders that crashed (their lease simply expires).
+- A waiter waits for one leader only. If a new leader takes the lease, it returns.
 
 ### `Cache.LoadOrStore(ctx, key, getter, ttl)`
 
@@ -162,7 +166,7 @@ Zero values select the defaults. `Config` and `CacheConfig` share the first thre
 |----------------|----------|---------|
 | `LockTTL`      | 10s      | Lifetime of the leader's lease; renewed every ¾ of it while `fn` runs. Minimum 1ms. |
 | `WaitTTL`      | 10s      | How long a caller in another process waits for the leader before `ErrTimeout`. |
-| `PollInterval` | 10ms     | How often a waiting caller checks whether the lease is gone. |
+| `PollInterval` | 10ms     | How often a waiting caller checks whether the leader still holds the lease. |
 | `Suffix` (cache only) | `"fetch"` | Fill lease is named `<key>:<Suffix>`. |
 
 `LoadOrStore`'s `ttl` argument is the cached value's lifetime: `0` = no expiry,
@@ -181,7 +185,7 @@ Check with `errors.Is`; errors can be joined. `lock` is
 | `ErrTimeout` | Another process held the lease for longer than `WaitTTL`. | Retry later, or raise `WaitTTL` to cover your slowest `fn`. |
 | `ErrSubscriptionClosed` | The Pub/Sub connection closed while waiting. | Retry. |
 | `redis.Nil` (cache only) | Three leaders in other processes in a row finished without storing a value (their getters failed). After a single remote failure the caller retries the fill itself. | Retry, or treat as a miss. |
-| `lock.ErrExpired` (cache only) | The leader lost its fill lease before storing; nothing was stored. | Retry. Raise `LockTTL` if your getter is slow. |
+| `lock.ErrExpired` | The lease expired before it could be renewed, so `fn`'s context was canceled. In `Cache`, nothing was stored. | Retry. Raise `LockTTL` if Redis is slow to answer. |
 | `lock.ErrLocked` (+ `context.Canceled`, `lock.ErrExpired`) | Lease loss in `Do`: renewal found the lease taken over, deleted or expired while `fn` ran. `fn`'s context is canceled, and `Do` returns `did=false` with a joined error, e.g. `context canceled` + `lock.ErrLocked` (renewal) + `lock.ErrExpired` (release). | `fn`'s work may have overlapped with another caller; raise `LockTTL` if `fn` stalls. |
 | `context.Canceled` / `DeadlineExceeded` | Your `ctx` ended. | Normal shutdown path. |
 | anything else | Error from `fn` / `getter`, a JSON error, or a Redis error. | Handle as usual. |
@@ -191,12 +195,19 @@ Check with `errors.Is`; errors can be joined. `lock` is
 - **Remote waiters don't get the leader's result.** In another process, `Do`
   returns `(false, nil)` once the lease is gone, even if the leader failed or
   crashed. Use `Cache` to share a value.
-- **Local waiters do.** Callers on the same `Group`/`Cache` get the leader's exact error.
+- **Local waiters do.** Callers on the same `Group`/`Cache` get the leader's exact error,
+  except when the leader's own `ctx` ended: another caller then takes over. In
+  `Cache`, they keep waiting for the running fill instead.
 - **Not strict mutual exclusion.** If the leader pauses longer than `LockTTL`
   or Redis fails over, a second leader can start. `Cache` still never lets a
   leader that lost its lease store a value.
 - **Cancellation is cooperative.** `fn`'s context is canceled on `ctx`
   cancellation or lease loss, but `Do` waits for `fn` to return.
+- **Cache fills outlive their caller.** `LoadOrStore` returns as soon as `ctx`
+  ends, but a `getter` that is already running gets 30 more seconds to finish and
+  store the value. Without this, a source slower than your callers' deadline
+  would never get cached. `getter` must not use anything that ends with the
+  request, such as a transaction.
 - **No reentrancy.** Calling `Do`/`LoadOrStore` with the same key from inside `fn` deadlocks.
 - **Single Redis primary.** The cache write touches two keys in one Lua
   script, which Redis Cluster rejects unless both hash to the same slot.

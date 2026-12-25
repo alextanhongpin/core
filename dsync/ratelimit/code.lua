@@ -7,7 +7,8 @@
 --
 -- Both functions return {allowed (0/1), remaining, retry_after_ms, reset_after_ms}.
 -- Lua numbers are doubles; Go validates that every input stays below 2^53 so
--- all integer arithmetic here is exact. Numbers returned to Redis are
+-- all integer arithmetic here is exact. GCRA rounds its interval so that its
+-- fractional timestamps are exact too, see below. Numbers returned to Redis are
 -- truncated to integers.
 
 -- Current Redis server time in milliseconds.
@@ -33,12 +34,16 @@ local function fixed_window(keys, args)
 			ttl = period
 		end
 	end
+	if not allowed and ttl == -1 then
+		-- A full counter without expiry would deny requests forever.
+		redis.call('PEXPIRE', key, args[2])
+	end
 	if ttl < 0 then
 		ttl = period
 	end
 	local retry = 0
 	if not allowed then
-		retry = ttl
+		retry = math.max(ttl, 1) -- PTTL is 0 in the last millisecond.
 	end
 	return { allowed and 1 or 0, math.max(limit - count, 0), retry, ttl }
 end
@@ -49,7 +54,11 @@ local function gcra(keys, args)
 	local key = keys[1]
 	local burst, limit, period, n = tonumber(args[1]), tonumber(args[2]), tonumber(args[3]), tonumber(args[4])
 	local capacity = burst + 1
-	local interval = period / limit -- time "cost" of one request
+	-- Time "cost" of one request, rounded down to a multiple of 1/2048 ms.
+	-- Current timestamps in ms have at least that precision as doubles, so sums
+	-- and comparisons below are exact. Otherwise each request would add the same
+	-- rounding error, and the last requests of a burst could be denied.
+	local interval = math.floor(period / limit * 2048) / 2048
 	local now = now_ms()
 	local tat = math.max(tonumber(redis.call('GET', key) or now), now)
 	local fits = n <= capacity

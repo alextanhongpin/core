@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A negative TTL must mean "no expiry" like File and FS, not go-redis KEEPTTL.
+// A negative TTL must mean "no expiry" like FS, not go-redis KEEPTTL.
 func TestRedisNegativeTTLClearsExpiry(t *testing.T) {
 	c := cache.MustNewRedis(newClient(t))
 	ctx := t.Context()
@@ -62,7 +62,7 @@ func TestGoFuncNilCodecDefaultsToJSON(t *testing.T) {
 	fs, err := cache.NewFS(t.TempDir())
 	require.NoError(t, err)
 	defer fs.Close()
-	fn := cache.GoFunc(func(_ context.Context, s string) (string, error) { return s + "!", nil }, fs, nil)
+	fn := cache.GoFunc("exclaim", func(_ context.Context, s string) (string, error) { return s + "!", nil }, fs, nil)
 	v, err := fn(t.Context(), "hi")
 	require.NoError(t, err)
 	require.Equal(t, "hi!", v)
@@ -104,7 +104,7 @@ func TestFSReplacesFilesAtomically(t *testing.T) {
 	require.NoError(t, fs.Store(ctx, "k", []byte("new and longer"), time.Hour))
 	b, err := io.ReadAll(old)
 	require.NoError(t, err)
-	require.Equal(t, "old", string(b))
+	require.Equal(t, "old", string(b[8:])) // after the expiry header
 
 	v, err := fs.Load(ctx, "k")
 	require.NoError(t, err)
@@ -114,9 +114,30 @@ func TestFSReplacesFilesAtomically(t *testing.T) {
 	require.Equal(t, 1, n)
 }
 
-// DEL with no keys is a Redis error; Delete() must report zero like File and FS.
+// DEL with no keys is a Redis error; Delete() must report zero like FS.
 func TestRedisDeleteNoKeys(t *testing.T) {
 	n, err := cache.MustNewRedis(newClient(t)).Delete(t.Context())
 	require.NoError(t, err)
 	require.Zero(t, n)
+}
+
+// The expiry is stored with the value, so it survives reopening.
+func TestFSPersistsExpiry(t *testing.T) {
+	dir := t.TempDir()
+	ctx := t.Context()
+	fs, err := cache.NewFS(dir)
+	require.NoError(t, err)
+	require.NoError(t, fs.Store(ctx, "short", []byte("a"), 10*time.Millisecond))
+	require.NoError(t, fs.Store(ctx, "long", []byte("b"), time.Hour))
+	require.NoError(t, fs.Close())
+	time.Sleep(20 * time.Millisecond)
+
+	fs, err = cache.NewFS(dir)
+	require.NoError(t, err)
+	defer fs.Close()
+	_, err = fs.Load(ctx, "short")
+	require.ErrorIs(t, err, cache.ErrNotExist)
+	ttl, err := fs.TTL(ctx, "long")
+	require.NoError(t, err)
+	require.Greater(t, ttl, 59*time.Minute)
 }

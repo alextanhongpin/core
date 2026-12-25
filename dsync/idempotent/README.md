@@ -157,7 +157,7 @@ Each key is one Redis string that holds a JSON document. The document is either 
 
 ```
 in flight: {"done":false, "token":"<uuid v7>", "request":{...}, "response":<zero>}   TTL = LockTTL
-done:      {"done":true,  "request":{...},     "response":{...}}                   TTL = KeepTTL
+done:      {"done":true,  "token":"<uuid v7>", "request":{...}, "response":{...}}    TTL = KeepTTL
 ```
 
 What `Do(ctx, key, req)` does:
@@ -183,7 +183,8 @@ What `Do(ctx, key, req)` does:
 Details:
 
 - **Ownership check.** Renewing, committing and deleting are compare-and-set operations (`SET IFDEQ` / `DELEX IFDEQ`) that only succeed while the key still holds *this* caller's in-flight document. The document includes a random token, so two in-flight documents never look the same. If the check fails, the caller has lost the key, and it gets `ErrLockConflict` instead of overwriting someone else's entry.
-- **Lease renewal.** While `fn` runs, a background goroutine renews the in-flight TTL every 70% of `LockTTL`. So `fn` may run longer than `LockTTL`; `LockTTL` only limits how long a crashed process can block the key. If a renewal fails, `fn`'s context is canceled and its result is thrown away.
+- **Lease renewal.** While `fn` runs, a background goroutine renews the in-flight TTL every 70% of `LockTTL`. So `fn` may run longer than `LockTTL`; `LockTTL` only limits how long a crashed process can block the key. A failed renewal is retried until the lease expires. If the lease is lost or expires, `fn`'s context is canceled.
+- **Storing the result.** If `fn` succeeds, its result is always committed, even if a renewal failed. A failed commit is retried for up to 5 seconds. If it still can't be confirmed, `Do` returns the error and leaves the key to expire after `LockTTL`, because the result may have been stored.
 - **Same process: callers wait.** Callers for the same key in one process take turns. The second caller waits for the first one to finish, then reads the stored result. A caller whose context is canceled stops waiting.
 - **Other processes: no waiting.** A caller in another process that finds an in-flight entry gets `ErrRequestInFlight` straight away.
 - **Comparing requests.** The incoming request is encoded with `encoding/json`, and the bytes are compared with the stored request bytes.
@@ -208,25 +209,25 @@ Details:
 | `ErrEmptyKey` | `key` was `""`. | `400 Bad Request`: the idempotency key is missing. |
 | `ErrRequestMismatch` | The key already has a stored result, but it was produced by a different request. | `422 Unprocessable Entity`: the client reused a key with a different body. |
 | `ErrRequestInFlight` | Another process is still running `fn` for this key. | `409 Conflict` (or `429` with `Retry-After`): retry later. |
-| `ErrLockConflict` | This caller lost the key while `fn` ran: a lease renewal or the final commit found the entry expired or replaced (e.g. something deleted or overwrote the key, or it expired because Redis stalled past `LockTTL`; to reproduce, `DEL` the key while `fn` runs). A Redis network error during renewal is returned as that error instead. `fn`'s context is canceled and nothing is stored, but `fn`'s side effect may already have happened. | `500` or `503`; a retry may run `fn` again. Raise `LockTTL` if this happens often. |
+| `ErrLockConflict` | This caller lost the key while `fn` ran: a lease renewal or the final commit found the entry expired or replaced (e.g. something deleted or overwrote the key, or it expired because Redis stalled past `LockTTL`; to reproduce, `DEL` the key while `fn` runs). Network errors during renewal are retried and only lead to this error once the lease expires. `fn`'s context is canceled and nothing is stored, but `fn`'s side effect may already have happened. | `500` or `503`; a retry may run `fn` again. Raise `LockTTL` if this happens often. |
 | errors from `fn` | Passed through (wrapped, so use `errors.Is`/`errors.As`). Nothing is stored, so a retry runs `fn` again. | Your own mapping. |
 | `context.Canceled` / `DeadlineExceeded` | The caller's context ended before `fn` started or while it was waiting its turn. | Usually nothing to do. |
-| Redis / JSON errors | Wrapped and returned. | `500`. |
+| Redis / JSON errors | Wrapped and returned. If the message starts with `storing completed response`, `fn` succeeded but its result may not be stored. | `500`. |
 
 `ErrFunctionExecutionFailed` is deprecated and never returned.
 
 ## Guarantees & caveats
 
-- **At most once while the result is stored, not exactly once.** `fn` can run again if: the process crashes mid-run (after `LockTTL`), Redis loses the key (failover, eviction, restart without persistence), or `KeepTTL` expires. If a duplicate is unacceptable, make the side effect itself idempotent too (for example, send the key to your payment provider).
+- **At most once while the result is stored, not exactly once.** `fn` can run again if: the process crashes mid-run (after `LockTTL`), Redis stays unreachable past the lease, Redis loses the key (failover, eviction, restart without persistence), or `KeepTTL` expires. If a duplicate is unacceptable, make the side effect itself idempotent too (for example, send the key to your payment provider).
 - **Errors are not stored.** Only successful results are kept, so a failed request can be retried with the same key.
 - **JSON round-trip.** Requests and responses are stored as JSON. Unexported fields are dropped, and a response of type `any` comes back as `map[string]any` / `float64`. Use concrete, JSON-friendly types.
-- **Request comparison is byte-for-byte JSON.** Field order follows the struct definition, and map keys are sorted. If you change a request type's fields or JSON tags, requests that already have stored results will report `ErrRequestMismatch` until `KeepTTL` passes.
+- **Request comparison is byte-for-byte JSON.** Differences that JSON drops are ignored: fields tagged `json:"-"`, and invalid UTF-8 bytes, which all become U+FFFD. Field order follows the struct definition, and map keys are sorted. If you change a request type's fields or JSON tags, requests that already have stored results will report `ErrRequestMismatch` until `KeepTTL` passes.
 - **In-flight entries are not checked for a mismatch.** A different request that arrives while the first one is still running gets `ErrRequestInFlight`, not `ErrRequestMismatch`.
 - **Don't call the same key from inside `fn`.** It deadlocks on the per-key queue. Calls for different keys are fine.
 - **Make `fn` respect `ctx`.** Its context is canceled when the caller cancels or the lease is lost.
 - **Panics** in `fn` delete the in-flight entry and then propagate to the caller.
 - **Single Redis primary.** `NewWithRedis` takes a `*redis.Client`. Behaviour across replica failover follows Redis's own (asynchronous) replication.
-- After `fn` returns, committing the result or deleting the key uses its own 5-second timeout, separate from the caller's context, so cleanup still runs after the caller cancels.
+- After `fn` returns, committing the result and deleting the key each use their own 5-second timeout, separate from the caller's context, so cleanup still runs after the caller cancels.
 
 ## Testing
 

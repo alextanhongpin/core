@@ -74,7 +74,7 @@ func NewClient(client *redis.Client) *Client // Redis Backend; you still Close c
 func (*Locker) Do(ctx context.Context, key string, fn func(ctx context.Context) error) error
 
 // Raw lease operations (promoted from the Backend). You choose the token.
-func (*Locker) Lock(ctx context.Context, key, token string, ttl time.Duration) error   // ErrLocked if key exists
+func (*Locker) Lock(ctx context.Context, key, token string, ttl time.Duration) error   // ErrLocked if another token owns key
 func (*Locker) Extend(ctx context.Context, key, token string, ttl time.Duration) error // ErrLocked if token no longer owns key
 func (*Locker) Unlock(ctx context.Context, key, token string) error                    // ErrExpired if token no longer owns key
 
@@ -140,9 +140,10 @@ The lease is a single Redis string: key = your key, value = a random token
 ```
 Do(ctx, key, fn)
  │
- ├─ wait for other Do calls on the same key in this process (local queue)
+ ├─ wait for other Do calls on the same key in this process (local queue;
+ │  NoRetry returns ErrLocked instead)
  │
- ├─ acquire:  SET key token NX PX LockTTL      ── busy? retry via Config.Retry
+ ├─ acquire:  SET key token NX GET PX LockTTL  ── busy? retry via Config.Retry
  │
  ├─ run fn(ctx') ───────────────────────────────┐
  │    every LockTTL*RefreshRatio:               │ ctx' is canceled if:
@@ -157,6 +158,8 @@ Do(ctx, key, fn)
 - Renew and release compare the stored token, so a process can never extend
   or delete a lease that someone else now holds.
 - Release runs even if `fn` panics or `ctx` is canceled (with its own 5 s timeout).
+- If go-redis loses the reply to `SET` and resends it, `Do` recognizes its own
+  token and carries on.
 - If acquiring fails ambiguously (e.g. a timeout after `SET` was sent), `Do`
   deletes its own token so the key does not stay blocked until it expires.
 
@@ -170,7 +173,7 @@ off**.
 |----------------|-------------------|------------------|---------|
 | `LockTTL`      | 30s               | 30s              | Lifetime of the Redis key. Minimum 1ms. |
 | `RefreshRatio` | 0.8 (renew every 24s) | renewal off  | Renew every `LockTTL × RefreshRatio`. Must be in `[0, 1)`. With 0, `fn`'s context hits its deadline after `LockTTL` (cause `ErrLockTimeout`). |
-| `Retry`        | `DefaultRetry()`  | `DefaultRetry()` | How to wait for a busy key. `DefaultRetry` retries up to 10 times; retry *n* sleeps a random time in `[0, min(50ms·2ⁿ, 2s))` (full jitter), so it gives up after **at most ~13.1s, ~6.5s on average**. `NoRetry()` tries once. Any `*retry.Retry` from `core/sync/retry` works. |
+| `Retry`        | `DefaultRetry()`  | `DefaultRetry()` | How to wait for a busy key. `DefaultRetry` retries up to 10 times; retry *n* sleeps a random time in `[0, min(50ms·2ⁿ, 2s))` (full jitter), so it gives up after **at most ~13.1s, ~6.5s on average**. `NoRetry()` tries once and doesn't wait in the local queue either. Any `*retry.Retry` from `core/sync/retry` works. |
 | `Logger`       | –                 | –                | Deprecated, ignored. |
 
 ## Errors
@@ -195,7 +198,7 @@ etc. work on it directly.
 | Error | When | What to do |
 |-------|------|------------|
 | `ErrLocked` | Key is held by someone else (after retries), or the key was deleted/taken over during renewal. | Skip, or try later. With `DefaultRetry` the error also matches `retry.ErrLimitExceeded`. |
-| `ErrExpired` | The lease was gone at release time, or renewal could not finish before the lease expired. | Your work may have overlapped with another holder; make it idempotent or verify it. |
+| `ErrExpired` | The lease was gone at release time, or renewal could not finish before the lease expired. Rarely, the release itself worked but go-redis lost the reply and resent it. | Your work may have overlapped with another holder; make it idempotent or verify it. |
 | `ErrLockTimeout` | Renewal is off and `fn` ran longer than `LockTTL`. | Raise `LockTTL` or enable `RefreshRatio`. |
 | `context.Canceled` / `DeadlineExceeded` | Your `ctx` ended. | Normal shutdown path. |
 | anything else | Error returned by `fn`, or a Redis error. | Handle as usual. |
@@ -208,14 +211,16 @@ etc. work on it directly.
   version column or unique constraint).
 - **Cancellation is cooperative.** `Do` cancels `fn`'s context but waits for
   `fn` to return. A callback that ignores `ctx` keeps running after the lease is lost.
-- **No reentrancy.** Calling `Do` with the same key from inside `fn` deadlocks.
+- **No reentrancy.** Calling `Do` with the same key from inside `fn` deadlocks
+  (with `NoRetry()`, it returns `ErrLocked`).
 - **One renewal failure stops the work.** A single failed renew (including a
   transient network error) cancels `fn`; choose a TTL that tolerates your
   Redis latency.
 - **Single Redis primary.** `NewClient` takes a `*redis.Client`. Each lease
   is one key, so other topologies work if you implement `Backend` yourself.
 - Same-process callers on the same key queue locally on one `Locker`, so they
-  don't all poll Redis. Use one `Locker` per process.
+  don't all poll Redis. Use one `Locker` per process. Time spent in this queue
+  is limited only by `ctx`, not by `Retry`.
 
 ## Running the tests
 

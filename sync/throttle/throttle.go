@@ -19,12 +19,13 @@ type Config struct {
 	Limit          int
 }
 
-// DefaultConfig creates a default, valid Config.
+// DefaultConfig creates a default, valid Config. Set Limit to what the protected
+// resource can handle; the default only bounds goroutines.
 func DefaultConfig() Config {
 	return Config{
 		Limit:          1000,
 		BacklogLimit:   100,
-		BacklogTimeout: 10 * time.Second,
+		BacklogTimeout: 500 * time.Millisecond,
 	}
 }
 

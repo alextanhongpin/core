@@ -51,8 +51,10 @@ type Config struct {
 	FailureThreshold int
 	FailurePeriod    time.Duration
 	SuccessThreshold int
-	SuccessPeriod    time.Duration
-	OpenTimeout      time.Duration
+	// SuccessPeriod is the longest gap between two half-open successes that
+	// still count together. Each success restarts it.
+	SuccessPeriod time.Duration
+	OpenTimeout   time.Duration
 	// HalfOpenMaxCalls bounds concurrent in-flight probes while half-open.
 	// Extra callers get ErrOpened. Zero means unlimited; negative is invalid.
 	HalfOpenMaxCalls int
@@ -237,7 +239,12 @@ func (cb *CircuitBreaker) Do(fn func() error) error {
 	case Opened, ForcedOpen:
 		return ErrOpened
 	case Disabled:
-		return fn()
+		err := fn()
+		var neutral neutralError
+		if errors.As(err, &neutral) {
+			return neutral.err
+		}
+		return err
 	default:
 		panic("unknown status")
 	}
@@ -303,6 +310,9 @@ func (cb *CircuitBreaker) halfOpen(failureCount, successCount int) Status {
 	if failureCount == 0 {
 		// Increment success counter.
 		totalCount := cb.inc(successCount, cb.cfg.SuccessPeriod)
+		// Extend the period. In a fixed window, few or slow probes could never
+		// reach the threshold and the breaker would stay half-open forever.
+		cb.counterExpiry = time.Now().Add(cb.cfg.SuccessPeriod)
 
 		// If success count threshold reached.
 		if totalCount >= cb.cfg.SuccessThreshold {
@@ -328,7 +338,7 @@ func (cb *CircuitBreaker) close(failureCount int) Status {
 }
 
 // inc adds count to a fixed window. The window expires ttl after its first
-// event and is not extended by later events.
+// event and is not extended by later events, unless the caller does so.
 func (cb *CircuitBreaker) inc(count int, ttl time.Duration) int {
 	now := time.Now()
 	if !now.Before(cb.counterExpiry) {
@@ -337,6 +347,25 @@ func (cb *CircuitBreaker) inc(count int, ttl time.Duration) int {
 	}
 	cb.counter += count
 	return cb.counter
+}
+
+// Ignore marks err as saying nothing about the dependency, such as a validation
+// error or a local rate-limit denial. When fn returns it, Do records neither a
+// success nor a failure and returns err itself. Ignore(nil) is nil.
+func Ignore(err error) error {
+	if err == nil {
+		return nil
+	}
+	return neutralError{err}
+}
+
+// ignoreCanceled ignores err if it was caused by the caller canceling ctx. An
+// expired deadline is not ignored: it can mean the dependency is slow.
+func ignoreCanceled(ctx context.Context, err error) error {
+	if errors.Is(err, context.Canceled) && errors.Is(ctx.Err(), context.Canceled) {
+		return Ignore(err)
+	}
+	return err
 }
 
 // neutralError marks a call outcome that says nothing about the dependency,

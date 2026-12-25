@@ -170,3 +170,75 @@ func TestNoRetryHonorsCanceledContext(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// stalledClient's Extend ignores its context, like go-redis waiting for a reply
+// without ContextTimeoutEnabled.
+type stalledClient struct{ leaseClient }
+
+func (*stalledClient) Extend(context.Context, string, string, time.Duration) error {
+	time.Sleep(time.Minute)
+	return errors.New("i/o timeout")
+}
+
+func TestStalledRenewalIgnoringContextCancelsAtExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := MustNew(&stalledClient{}, Config{LockTTL: time.Second, RefreshRatio: 0.5, Retry: onceRetry{}})
+		start := time.Now()
+		var canceledAfter time.Duration
+		err := l.Do(context.Background(), "key", func(ctx context.Context) error {
+			<-ctx.Done()
+			canceledAfter = time.Since(start)
+			return nil
+		})
+		if !errors.Is(err, ErrExpired) {
+			t.Fatalf("want ErrExpired, got %v", err)
+		}
+		if canceledAfter != time.Second {
+			t.Fatalf("callback canceled after %v, want 1s", canceledAfter)
+		}
+	})
+}
+
+// Renewals must keep pushing the expiry back.
+func TestRenewalKeepsLeaseAlive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := MustNew(&leaseClient{}, Config{LockTTL: time.Second, RefreshRatio: 0.5, Retry: onceRetry{}})
+		err := l.Do(context.Background(), "key", func(ctx context.Context) error {
+			select {
+			case <-ctx.Done():
+				return context.Cause(ctx)
+			case <-time.After(10 * time.Second):
+				return nil
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// NoRetry must not wait for a holder in the same process either.
+func TestNoRetryFailsFastOnLocalHolder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := MustNew(&leaseClient{}, Config{LockTTL: time.Hour, Retry: NoRetry()})
+		go l.Do(context.Background(), "key", func(context.Context) error {
+			time.Sleep(time.Second)
+			return nil
+		})
+		synctest.Wait()
+
+		start := time.Now()
+		err := l.Do(context.Background(), "key", func(context.Context) error {
+			t.Error("callback ran while the key was held")
+			return nil
+		})
+		if !errors.Is(err, ErrLocked) || time.Since(start) != 0 {
+			t.Fatalf("err=%v after %v", err, time.Since(start))
+		}
+
+		time.Sleep(2 * time.Second)
+		if err := l.Do(context.Background(), "key", func(context.Context) error { return nil }); err != nil {
+			t.Fatalf("key not released: %v", err)
+		}
+	})
+}
