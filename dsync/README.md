@@ -53,7 +53,7 @@ if err != nil {
   `ratelimit` and `circuitbreaker` accept any `redis.UniversalClient`). Share
   one client across packages and close it yourself when you are done.
 - **Errors are sentinels.** Compare with `errors.Is` (for example
-  `errors.Is(err, ratelimit.ErrLimitExceeded)`); errors may be wrapped.
+  `errors.Is(err, circuitbreaker.ErrOpened)`); errors may be wrapped.
 - **Everything takes a `context.Context`** and stops when it is cancelled.
 
 ## Before you deploy

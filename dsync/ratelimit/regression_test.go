@@ -3,6 +3,7 @@ package ratelimit_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -112,5 +113,70 @@ func TestSetupRingAndNilClient(t *testing.T) {
 	}
 	if _, err := ratelimit.MustNewFixedWindow(newClient(t), ratelimit.Config{}).Allow(t.Context(), ""); err != ratelimit.ErrEmptyKey {
 		t.Fatal(err)
+	}
+}
+
+// Regression: with an interval that is not a whole number of milliseconds,
+// rounding errors in the stored timestamp denied the end of a burst.
+func TestGCRAFractionalIntervalAdmitsFullBurst(t *testing.T) {
+	client := newClient(t)
+	for _, cfg := range []ratelimit.Config{
+		{Limit: 7, Period: time.Hour, Burst: 6},
+		{Limit: 7, Period: 24 * time.Hour, Burst: 999}, // errors add up over a long burst
+		{Limit: 11, Period: time.Hour, Burst: 99},
+	} {
+		rl := ratelimit.MustNewGCRA(client, cfg)
+		for i := range 5 {
+			key := fmt.Sprintf("%s:%d:%d", t.Name(), cfg.Burst, i)
+			for n := range cfg.Burst + 1 {
+				res, err := rl.Limit(t.Context(), key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !res.Allow || res.Remaining != cfg.Burst-n {
+					t.Fatalf("%+v: request %d of %d: %+v", cfg, n+1, cfg.Burst+1, res)
+				}
+			}
+			if res, err := rl.Limit(t.Context(), key); err != nil || res.Allow || res.RetryAfter <= 0 {
+				t.Fatalf("%+v: over capacity: %+v %v", cfg, res, err)
+			}
+		}
+	}
+}
+
+// Regression: a denial in the last millisecond of a window had RetryAfter 0.
+func TestFixedWindowDenialAlwaysHasRetryAfter(t *testing.T) {
+	rl := ratelimit.MustNewFixedWindow(newClient(t), ratelimit.Config{Limit: 1, Period: 3 * time.Millisecond})
+	denied := 0
+	for range 3000 {
+		res, err := rl.Limit(t.Context(), t.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.Allow {
+			denied++
+			if res.RetryAfter <= 0 {
+				t.Fatalf("denied without RetryAfter: %+v", res)
+			}
+		}
+	}
+	if denied == 0 {
+		t.Fatal("no denials to check")
+	}
+}
+
+// Regression: a full counter that lost its expiry denied requests forever.
+func TestFixedWindowRepairsMissingExpiry(t *testing.T) {
+	client := newClient(t)
+	rl := ratelimit.MustNewFixedWindow(client, ratelimit.Config{Limit: 2, Period: 50 * time.Millisecond})
+	if err := client.Set(t.Context(), t.Name(), 2, 0).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := rl.Allow(t.Context(), t.Name()); err != nil || ok {
+		t.Fatalf("full counter: %v %v", ok, err)
+	}
+	time.Sleep(70 * time.Millisecond)
+	if ok, err := rl.Allow(t.Context(), t.Name()); err != nil || !ok {
+		t.Fatalf("window never reset: %v %v", ok, err)
 	}
 }

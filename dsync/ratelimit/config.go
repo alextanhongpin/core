@@ -51,7 +51,7 @@ func (c Config) WithDefaults() Config {
 // so call WithDefaults first if c may contain zero fields. The constructors
 // do both.
 func (c Config) Validate() error {
-	if c.Limit <= 0 || c.Burst < 0 || c.Limit > maxSafeInt || c.Burst > maxSafeInt-1 {
+	if c.Limit <= 0 || c.Burst < 0 || int64(c.Limit) > maxSafeInt || int64(c.Burst) > maxSafeInt-1 {
 		return errors.New("ratelimit: invalid limit or burst")
 	}
 	if c.Period < time.Millisecond {
@@ -67,7 +67,7 @@ func validateRequest(key string, n int) error {
 	if key == "" {
 		return ErrEmptyKey
 	}
-	if n > maxSafeInt {
+	if int64(n) > maxSafeInt {
 		return errors.New("ratelimit: quantity too large")
 	}
 	return nil
@@ -77,7 +77,7 @@ func (c Config) validateGCRA() error {
 	if c.Period.Milliseconds()/int64(c.Limit) < 1 {
 		return errors.New("ratelimit: Period/Limit must be at least one millisecond for GCRA")
 	}
-	if float64(c.Burst+1)*float64(c.Period.Milliseconds())/float64(c.Limit) > float64(math.MaxInt64/int64(time.Millisecond)) {
+	if (float64(c.Burst)+1)*float64(c.Period.Milliseconds())/float64(c.Limit) > float64(math.MaxInt64/int64(time.Millisecond)) {
 		return errors.New("ratelimit: burst duration overflows")
 	}
 	return nil
