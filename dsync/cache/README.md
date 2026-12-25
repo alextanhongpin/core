@@ -118,12 +118,12 @@ cache.Config{Storage: s, Codec: cache.NewGobCodec()}   // or cache.GobCodec{}; G
 ### GoFunc
 
 ```go
-func GoFunc[K, V any](fn func(context.Context, K) (V, error),
+func GoFunc[K, V any](name string, fn func(context.Context, K) (V, error),
 	c Storage[[]byte], codec Codec) func(context.Context, K) (V, error) // nil codec = JSON; never expires
 ```
 
-`GoFunc` memoizes on disk (or any storage); the key is fn's name plus the JSON
-of the argument:
+`GoFunc` memoizes on disk (or any storage); the key is `name` plus a hash
+of the argument's JSON:
 
 ```go
 fs, err := cache.NewFS("./.cache")
@@ -131,7 +131,7 @@ if err != nil {
 	log.Fatal(err)
 }
 defer fs.Close()
-square := cache.GoFunc(func(ctx context.Context, n int) (int, error) { return n * n, nil }, fs, nil)
+square := cache.GoFunc("square", func(ctx context.Context, n int) (int, error) { return n * n, nil }, fs, nil)
 v, err := square(ctx, 4) // 16; later calls (and later runs) read it from ./.cache
 ```
 
@@ -167,10 +167,11 @@ processes.
   to a temp file, fsyncs it and renames it over `path`. It holds an exclusive
   `flock` on `path + ".lock"` while open, so a second `NewFile` on the same path
   (any process) **blocks until the first is closed**.
-- **FS** stores each value in a file named by a 64-bit hash of the key, and
-  expiry times in `dir/.index`. Each file is replaced atomically (temp file,
-  fsync, rename), so a crash never leaves a truncated value. It does no
-  cross-process locking: one `FS` per directory.
+- **FS** stores each entry (expiry and value) in a file named by the SHA-256 of
+  the key. Each file is replaced atomically (temp file, fsync, rename), so a
+  crash leaves either the old entry or the new one. It does no cross-process
+  locking: one `FS` per directory. Files written by v0.3.0 and earlier are
+  ignored; delete the directory when upgrading to reclaim the space.
 - Expired entries in File/FS are removed lazily when they are read.
 
 ## Errors
@@ -191,8 +192,8 @@ Errors from your callbacks, the codec and Redis are returned unchanged (use
 - **Close `File` and `FS`.** `File` holds a file lock until closed.
 - `Cache.CompareAndSwap` compares *encoded bytes*; use a codec that encodes
   equal values identically (JSON does for structs and maps).
-- `GoFunc` keys on the function's name: different closures created at the same
-  source line share cache entries.
+- `GoFunc` keys on the `name` you pass: functions that share a storage need
+  different names.
 
 ## Running the tests
 

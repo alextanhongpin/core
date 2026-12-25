@@ -97,7 +97,7 @@ func ExampleGoFunc() {
 	}
 	defer fs.Close()
 
-	square := cache.GoFunc(func(ctx context.Context, n int) (int, error) {
+	square := cache.GoFunc("square", func(ctx context.Context, n int) (int, error) {
 		fmt.Println("computing", n)
 		return n * n, nil
 	}, fs, nil) // nil codec means JSON
