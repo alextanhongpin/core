@@ -99,8 +99,8 @@ func (Config) Validate() error
 type Config struct {
 	FailureThreshold int           // weighted failures in one window that open the breaker
 	FailurePeriod    time.Duration // fixed failure window
-	SuccessThreshold int           // half-open successes in one window that close it
-	SuccessPeriod    time.Duration // fixed success window
+	SuccessThreshold int           // half-open successes that close it
+	SuccessPeriod    time.Duration // longest gap between counted successes
 	OpenTimeout      time.Duration // time spent open before half-open
 	HalfOpenMaxCalls int           // max concurrent half-open probes; 0 = unlimited
 	FailureCount     func(cause error) int            // extra failure weight for an error
@@ -112,7 +112,9 @@ func (*CircuitBreaker) Status() Status
 func (*CircuitBreaker) SetStatus(Status)         // force a state; resets counters
 
 func Func[K, V any](fn func(ctx context.Context, req K) (V, error), cb interface{ Do(func() error) error }) func(ctx context.Context, req K) (V, error)
-func NewTransporter(rt http.RoundTripper, cb interface{ Do(func() error) error }) *Transporter // nil rt = http.DefaultTransport
+func NewTransporter(rt http.RoundTripper, cb interface{ Do(func() error) error }, options ...TransporterOption) *Transporter // nil rt = http.DefaultTransport
+func WithFailedResponse() TransporterOption // return 5xx responses instead of an error
+func Ignore(err error) error                // return from fn: err counts as neither success nor failure
 func (*Transporter) RoundTrip(*http.Request) (*http.Response, error)
 
 var ErrOpened error
@@ -124,13 +126,15 @@ const (Unknown, Closed, HalfOpen, Opened, Disabled, ForcedOpen Status)
 - **States.** Closed counts failures. When the weighted count reaches
   `FailureThreshold` within one `FailurePeriod`, it opens and rejects calls
   with `ErrOpened`. After `OpenTimeout` the next call moves it to half-open.
-  Half-open closes after `SuccessThreshold` successes within one
-  `SuccessPeriod`, and reopens on any failure. `Disabled` always runs `fn`;
+  Half-open closes after `SuccessThreshold` successes with no gap longer than
+  `SuccessPeriod` between them, and reopens on any failure. `Disabled` always runs `fn`;
   `ForcedOpen` always rejects.
-- **Fixed windows.** A counting window starts at the first event after the
-  previous window expired and ends `FailurePeriod`/`SuccessPeriod` later.
-  Later events do not extend it, so a slow trickle of failures cannot keep a
-  window alive forever.
+- **Fixed failure window.** It starts at the first failure after the previous
+  window expired and ends `FailurePeriod` later. Later failures do not extend
+  it, so a slow trickle of failures cannot keep a window alive forever.
+- **Success period.** Each half-open success restarts it. If probes finish
+  further apart than `SuccessPeriod`, the breaker stays half-open, so raise it
+  for low traffic or slow calls.
 - **Failure weight** is `1 + FailureCount(err) + SlowCallCount(duration)` for
   failed calls only. Successes in the closed state do not reset the failure
   window. Hooks must return non-negative values.
@@ -143,14 +147,20 @@ const (Unknown, Closed, HalfOpen, Opened, Disabled, ForcedOpen Status)
   or `SetStatus`) is ignored.
 - **Errors.** `Do` returns `fn`'s error unchanged, or `ErrOpened` without
   running `fn`. The breaker does not recover panics.
-- **`Func`** counts every error returned by the wrapped function, including
-  `context.Canceled`; filter in the wrapped function if needed. With retry
+- **Ignored errors.** An error wrapped with `Ignore` counts as neither success
+  nor failure, and `Do` returns the original error. Use it for errors that are
+  not the dependency's fault, such as validation or a local rate limit.
+- **`Func`** counts every error returned by the wrapped function, except
+  ignored ones and `context.Canceled` caused by the caller's context. `Do` gets
+  no context, so ignore caller cancellation yourself there. With retry
   outside the breaker each attempt counts; with the breaker outside retry the
   whole logical operation counts once.
 - **`Transporter`** counts transport errors and 5xx responses as failures,
   but not `context.Canceled` caused by the request context (the error is still
   returned). Such a call counts as neither success nor failure, so a canceled
-  half-open probe cannot close the circuit. A discarded 5xx response
+  half-open probe cannot close the circuit. By default a 5xx response is
+  replaced by an error; with `WithFailedResponse` the caller gets the response,
+  which a retrying transport needs to read `Retry-After`. A discarded response
   is drained up to 4 KiB and closed so the connection can be reused. When the
   breaker rejects a request, the request body is closed.
 - **Limitations.** State is per process and per instance; share one breaker
