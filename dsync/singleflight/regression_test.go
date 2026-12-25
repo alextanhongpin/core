@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -257,4 +259,83 @@ func TestStalledRenewalCancelsCallbackAtExpiry(t *testing.T) {
 	require.False(t, did)
 	require.ErrorIs(t, err, lock.ErrExpired)
 	require.Less(t, canceledAfter, time.Second)
+}
+
+// Regression: a fill that outlived its caller's deadline was thrown away. Once
+// the source became slower than the deadline, nothing was ever cached.
+func TestFillIsStoredAfterCallerGivesUp(t *testing.T) {
+	client := redistest.Client(t)
+	c := singleflight.MustNewCache[string](client, singleflight.CacheConfig{})
+	started := make(chan struct{})
+	getter := func(ctx context.Context) (string, error) {
+		close(started) // panics if a second fill starts
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+			return "v", nil
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	leader := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		_, _, err := c.LoadOrStore(ctx, t.Name(), getter, time.Minute)
+		leader <- err
+	}()
+	<-started
+
+	// A follower whose own time runs out must not wait for the fill.
+	short, cancelShort := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancelShort()
+	_, _, err := c.LoadOrStore(short, t.Name(), getter, time.Minute)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	follower := make(chan error, 1)
+	go func() {
+		v, loaded, err := c.LoadOrStore(t.Context(), t.Name(), getter, time.Minute)
+		if err == nil && (v != "v" || !loaded) {
+			err = fmt.Errorf("got %q loaded=%v", v, loaded)
+		}
+		follower <- err
+	}()
+	require.ErrorIs(t, <-leader, context.DeadlineExceeded)
+	require.Less(t, time.Since(start), 250*time.Millisecond, "caller waited past its deadline")
+	require.NoError(t, <-follower)
+	require.Equal(t, `"v"`, client.Get(t.Context(), t.Name()).Val())
+	require.EqualValues(t, 0, client.Exists(t.Context(), leaseKeyFor(t.Name()+":fetch")).Val(), "lease not released")
+}
+
+// A caller that gives up while waiting for another process must not take the
+// lease and start a fill later.
+func TestWaiterThatGaveUpDoesNotFill(t *testing.T) {
+	client := redistest.Client(t)
+	lease := leaseKeyFor(t.Name() + ":fetch")
+	require.NoError(t, client.Set(t.Context(), lease, "other", time.Minute).Err())
+	c := singleflight.MustNewCache[string](client, singleflight.CacheConfig{})
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	var ran atomic.Bool
+	_, _, err := c.LoadOrStore(ctx, t.Name(), func(context.Context) (string, error) { ran.Store(true); return "", nil }, time.Minute)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.NoError(t, client.Del(t.Context(), lease).Err())
+	time.Sleep(100 * time.Millisecond)
+	require.False(t, ran.Load())
+	require.Zero(t, client.PubSubNumSub(t.Context(), lease).Val()[lease], "still subscribed")
+}
+
+func TestGetterPanicAndGoexitReachCaller(t *testing.T) {
+	client := redistest.Client(t)
+	c := singleflight.MustNewCache[string](client, singleflight.CacheConfig{})
+	func() {
+		defer func() {
+			err, _ := recover().(error)
+			require.ErrorIs(t, err, io.EOF)
+		}()
+		c.LoadOrStore(t.Context(), t.Name(), func(context.Context) (string, error) { panic(io.EOF) }, time.Minute)
+	}()
+	_, _, err := c.LoadOrStore(t.Context(), t.Name(), func(context.Context) (string, error) { runtime.Goexit(); return "", nil }, time.Minute)
+	require.ErrorContains(t, err, "exited")
+	require.EqualValues(t, 0, client.Exists(t.Context(), leaseKeyFor(t.Name()+":fetch")).Val(), "lease not released")
 }

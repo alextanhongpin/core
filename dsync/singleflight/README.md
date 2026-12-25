@@ -196,12 +196,18 @@ Check with `errors.Is`; errors can be joined. `lock` is
   returns `(false, nil)` once the lease is gone, even if the leader failed or
   crashed. Use `Cache` to share a value.
 - **Local waiters do.** Callers on the same `Group`/`Cache` get the leader's exact error,
-  except when the leader's own `ctx` ended: another caller then takes over.
+  except when the leader's own `ctx` ended: another caller then takes over. In
+  `Cache`, they keep waiting for the running fill instead.
 - **Not strict mutual exclusion.** If the leader pauses longer than `LockTTL`
   or Redis fails over, a second leader can start. `Cache` still never lets a
   leader that lost its lease store a value.
 - **Cancellation is cooperative.** `fn`'s context is canceled on `ctx`
   cancellation or lease loss, but `Do` waits for `fn` to return.
+- **Cache fills outlive their caller.** `LoadOrStore` returns as soon as `ctx`
+  ends, but a `getter` that is already running gets 30 more seconds to finish and
+  store the value. Without this, a source slower than your callers' deadline
+  would never get cached. `getter` must not use anything that ends with the
+  request, such as a transaction.
 - **No reentrancy.** Calling `Do`/`LoadOrStore` with the same key from inside `fn` deadlocks.
 - **Single Redis primary.** The cache write touches two keys in one Lua
   script, which Redis Cluster rejects unless both hash to the same slot.
