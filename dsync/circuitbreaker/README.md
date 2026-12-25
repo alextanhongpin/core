@@ -44,9 +44,10 @@ func main() {
 
 	cb, err := circuitbreaker.New(client, circuitbreaker.Config{
 		FailureThreshold: 3,                // open after 3 failures...
-		FailurePeriod:    10 * time.Second, // ...with no gap longer than 10s between them
+		FailurePeriod:    10 * time.Second, // ...within 10s
 		OpenTimeout:      30 * time.Second, // stay open for 30s, then probe
-		SuccessThreshold: 2,                // close again after 2 successful probes
+		SuccessThreshold: 2,                // close again after 2 successful probes...
+		SuccessPeriod:    10 * time.Second, // ...with no gap longer than 10s between them
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -152,7 +153,7 @@ var ErrNotSetup = errors.New("circuitbreaker: Redis function missing, call circu
 Each breaker key is one Redis hash with these fields:
 
 - `status`: the current state.
-- `counter`: failures while Closed, or successes while HalfOpen. The field expires after `FailurePeriod` or `SuccessPeriod` without updates.
+- `counter`: failures while Closed, or successes while HalfOpen. The field expires `FailurePeriod` after the first failure, or `SuccessPeriod` after the latest success.
 - `timeout`: when an Opened breaker may start probing.
 - `generation`: changed on every state change.
 
@@ -165,7 +166,7 @@ A call does the following:
 
 1. `cb_begin` reads the state, moving Opened to HalfOpen once the timeout is over, and returns the state and generation.
 2. `fn` runs in your process.
-3. `cb_commit` records the result, but only after a failure or a HalfOpen probe. A result from another generation is ignored, so a slow call that started before a reset can't reopen the breaker. Generations are kept for `OpenTimeout` after the breaker closes; a failed call that outlives that window is not counted.
+3. `cb_commit` records the result, but only after a failure or a HalfOpen probe. A result from another generation is ignored, so a slow call that started before a reset can't reopen the breaker. Generations are kept for `OpenTimeout` after the breaker closes; a failed call that outlives that window is not counted. One exception: a call that started while the breaker had no hash is still counted if the breaker opened, closed and expired before the call ended.
 
 All timing uses the Redis server clock.
 
@@ -178,14 +179,18 @@ All timing uses the Redis server clock.
 | Field | Default | Meaning |
 |---|---|---|
 | `FailureThreshold` | `100` | Failure weight at which Closed changes to Opened |
-| `FailurePeriod` | `1s` | Failure count is forgotten after this long without a new failure (at least 1ms) |
+| `FailurePeriod` | `1s` | Window in which failures are counted. It starts at the first failure, and the count resets when it ends (at least 1ms) |
 | `SuccessThreshold` | `20` | Successful probes at which HalfOpen changes to Closed |
-| `SuccessPeriod` | `1s` | Success count is forgotten after this long without a new success (at least 1ms) |
+| `SuccessPeriod` | `1s` | Success count is forgotten after this long without a new success (at least 1ms). If probes arrive less often than this, the breaker never closes |
 | `OpenTimeout` | `1m` | How long to stay Opened before probing (at least 1ms) |
 | `FailureCount` | `+2` for `context.DeadlineExceeded`, else `0` | `func(cause error) int`. Extra weight for a failed call |
 | `SlowCallCount` | see below | `func(duration time.Duration) int`. Extra weight for a slow *failed* call |
 
-The defaults suit high-traffic dependencies. For low traffic, lower `FailureThreshold` and raise `FailurePeriod`. The hooks must be safe for concurrent use and must not return negative numbers (a negative total weight makes `Do` return an error). `duration` is how long `fn` took. The default `SlowCallCount` is:
+The defaults suit high-traffic dependencies. For low traffic, lower both thresholds and raise both periods.
+
+Failures are counted in fixed windows, so a burst split across two windows can fail up to twice `FailureThreshold` before the breaker opens.
+
+The hooks must be safe for concurrent use and must not return negative numbers (a negative total weight makes `Do` return an error). `duration` is how long `fn` took. The default `SlowCallCount` is:
 
 ```go
 func(d time.Duration) int {
@@ -237,7 +242,7 @@ status, err := cb.Status(ctx, "cb:payments-api")
 
 ## Deploying and upgrading
 
-- Call `Setup(ctx, client)` on every application start. It runs `FUNCTION LOAD REPLACE` for the `circuitbreaker` library, so it is idempotent and upgrades the functions after you bump this module.
+- Call `Setup(ctx, client)` on every application start. It returns an error if Redis lacks `HPEXPIRE` (older than 7.4). It runs `FUNCTION LOAD REPLACE` for the `circuitbreaker` library, so it is idempotent and upgrades the functions after you bump this module.
 - Function names, arguments and the hash layout stay backward compatible, so old and new instances can run side by side during a rolling deploy.
 - **Redis Cluster:** pass a `*redis.ClusterClient` to `Setup` and `New`. `Setup` loads the library on every master. Every operation touches exactly one key, so any key works. A `*redis.Ring` is supported the same way.
 

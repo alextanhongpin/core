@@ -3,6 +3,7 @@ package circuitbreaker_test
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -185,5 +186,53 @@ func TestStaleProbeIgnoredAfterExpiry(t *testing.T) {
 	<-done
 	if status, _ := cb.Status(ctx, key); status != circuitbreaker.Closed {
 		t.Fatalf("stale probe changed the state to %v", status)
+	}
+}
+
+// Regression: every failure restarted FailurePeriod, so any steady trickle of
+// errors opened the breaker eventually, however low the error rate.
+func TestSparseFailuresDoNotOpen(t *testing.T) {
+	cb := circuitbreaker.MustNew(newClient(t), circuitbreaker.Config{
+		FailureThreshold: 6,
+		FailurePeriod:    100 * time.Millisecond,
+	})
+	for range 25 { // at most 4 failures fit in one period
+		if err := cb.Do(t.Context(), t.Name(), func() error { return io.EOF }); !errors.Is(err, io.EOF) {
+			t.Fatal(err)
+		}
+		time.Sleep(35 * time.Millisecond)
+	}
+}
+
+func TestDoReturnsOperationErrorUnwrapped(t *testing.T) {
+	cb := circuitbreaker.MustNew(newClient(t), circuitbreaker.Config{})
+	if err := cb.Do(t.Context(), t.Name(), func() error { return io.EOF }); err != io.EOF {
+		t.Fatalf("got %T %v", err, err)
+	}
+}
+
+// oldRedis answers COMMAND INFO like a server that lacks the command.
+type oldRedis struct{}
+
+func (oldRedis) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (oldRedis) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+func (oldRedis) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if c, ok := cmd.(*redis.Cmd); ok && cmd.Name() == "command" {
+			c.SetVal([]any{nil})
+			return nil
+		}
+		return next(ctx, cmd)
+	}
+}
+
+// Regression: on Redis before 7.4, Setup succeeded but the breaker never opened.
+func TestSetupRejectsRedisWithoutHashFieldExpiry(t *testing.T) {
+	client := newClient(t)
+	client.AddHook(oldRedis{})
+	if err := circuitbreaker.Setup(t.Context(), client); err == nil || !strings.Contains(err.Error(), "7.4") {
+		t.Fatalf("want a version error, got %v", err)
 	}
 }
