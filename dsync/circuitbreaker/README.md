@@ -251,7 +251,7 @@ status, err := cb.Status(ctx, "cb:payments-api")
 - **HalfOpen does not limit concurrency.** Every call made during HalfOpen runs as a probe. If the dependency can only take a trickle of traffic, add your own limiter, for example the `ratelimit` module.
 - Every non-nil error from `fn` counts. Don't return errors that aren't the dependency's fault, such as validation errors or 404s.
 - `Do` makes one Redis round trip before every call, and a second one after failures and probes.
-- A failed result is recorded with its own 5-second timeout, detached from the caller's context, so cancelled requests are still counted.
+- A failed result is recorded with its own 5-second timeout, detached from the caller's context, so requests that ran out of time are still counted. If the caller cancelled the context and `fn` returns `context.Canceled`, nothing is recorded.
 - If recording a *successful* probe fails, `Do` still returns `nil`, so a call that succeeded is never reported as failed.
 - Keys of healthy (Closed) breakers expire on their own, so per-tenant keys are fine; keys in other states stay until their state changes. Deleting a key resets the breaker.
 - If `fn` panics, nothing is recorded.

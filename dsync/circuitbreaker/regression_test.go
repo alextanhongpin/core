@@ -236,3 +236,21 @@ func TestSetupRejectsRedisWithoutHashFieldExpiry(t *testing.T) {
 		t.Fatalf("want a version error, got %v", err)
 	}
 }
+
+// Regression: clients that disconnected opened the breaker.
+func TestCallerCancellationIsNotCounted(t *testing.T) {
+	cb := circuitbreaker.MustNew(newClient(t), circuitbreaker.Config{FailureThreshold: 1})
+	ctx, cancel := context.WithCancel(t.Context())
+	err := cb.Do(ctx, t.Name(), func() error { cancel(); return ctx.Err() })
+	if err != context.Canceled {
+		t.Fatal(err)
+	}
+	if status, err := cb.Status(t.Context(), t.Name()); err != nil || status != circuitbreaker.Closed {
+		t.Fatalf("%v %v", status, err)
+	}
+	// The caller is still there, so the dependency canceled.
+	_ = cb.Do(t.Context(), t.Name(), func() error { return context.Canceled })
+	if status, err := cb.Status(t.Context(), t.Name()); err != nil || status != circuitbreaker.Opened {
+		t.Fatalf("%v %v", status, err)
+	}
+}

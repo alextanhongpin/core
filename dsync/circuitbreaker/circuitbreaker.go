@@ -221,7 +221,9 @@ func MustNew(client redis.UniversalClient, cfg Config) *CircuitBreaker {
 //   - Disabled: fn is called and nothing is recorded.
 //   - Closed or HalfOpen: fn is called and its result is recorded.
 //
-// Every non-nil error from fn counts as a failure; filter errors that are
+// If ctx was canceled and fn returns context.Canceled, nothing is recorded: the
+// caller giving up says nothing about the dependency. An expired deadline still
+// counts. Every other non-nil error from fn counts as a failure; filter errors that are
 // not the dependency's fault (such as validation errors) out of fn if they
 // should not trip the breaker.
 //
@@ -257,6 +259,9 @@ func (cb *CircuitBreaker) Do(ctx context.Context, key string, fn func() error) e
 	operationErr := fn()
 	if operationErr == nil && status == Closed {
 		return nil
+	}
+	if errors.Is(operationErr, context.Canceled) && errors.Is(ctx.Err(), context.Canceled) {
+		return operationErr
 	}
 	commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
 	defer cancel()
