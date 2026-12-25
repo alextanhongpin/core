@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A negative TTL must mean "no expiry" like File and FS, not go-redis KEEPTTL.
+// A negative TTL must mean "no expiry" like FS, not go-redis KEEPTTL.
 func TestRedisNegativeTTLClearsExpiry(t *testing.T) {
 	c := cache.MustNewRedis(newClient(t))
 	ctx := t.Context()
@@ -114,7 +114,7 @@ func TestFSReplacesFilesAtomically(t *testing.T) {
 	require.Equal(t, 1, n)
 }
 
-// DEL with no keys is a Redis error; Delete() must report zero like File and FS.
+// DEL with no keys is a Redis error; Delete() must report zero like FS.
 func TestRedisDeleteNoKeys(t *testing.T) {
 	n, err := cache.MustNewRedis(newClient(t)).Delete(t.Context())
 	require.NoError(t, err)

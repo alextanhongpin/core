@@ -29,8 +29,8 @@ var _ Storage[any] = (*Cache[any])(nil)
 
 // Config configures a [Cache].
 type Config struct {
-	// Storage is the byte backend, for example [NewRedis], [NewFile] or
-	// [NewFS]. Required. The Cache does not copy it: [Cache.Close] calls
+	// Storage is the byte backend, for example [NewRedis] or [NewFS].
+	// Required. The Cache does not copy it: [Cache.Close] calls
 	// Storage.Close, so close only one of them when several caches share a
 	// backend.
 	Storage Storage[[]byte]

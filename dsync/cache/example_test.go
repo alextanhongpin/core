@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/alextanhongpin/core/dsync/cache"
@@ -65,24 +64,6 @@ func ExampleCache_LoadOrCreate() {
 	// computing greeting
 	// hello false <nil>
 	// hello true <nil>
-}
-
-// Persist a small cache in one JSON file.
-func ExampleNewFile() {
-	ctx := context.Background()
-	dir, _ := os.MkdirTemp("", "cache")
-	defer os.RemoveAll(dir)
-
-	f, err := cache.NewFile(filepath.Join(dir, "cache.json"))
-	if err != nil {
-		panic(err)
-	}
-	defer f.Close() // releases the file lock
-
-	_ = f.Store(ctx, "token", []byte("secret"), time.Hour)
-	v, err := f.Load(ctx, "token")
-	fmt.Println(string(v), err)
-	// Output: secret <nil>
 }
 
 // Memoize a function on disk: the result survives program restarts.

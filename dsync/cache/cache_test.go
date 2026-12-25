@@ -44,32 +44,6 @@ func TestRedisGob(t *testing.T) {
 	testUnmarshaler(t, c)
 }
 
-func TestFileJSON(t *testing.T) {
-	path := fmt.Sprintf("%s/%s.jsonl", t.TempDir(), t.Name())
-	t.Cleanup(func() {
-		assert.NoError(t, os.Remove(path))
-	})
-	storage, err := cache.NewFile(path)
-	assert.NoError(t, err)
-	c := cache.MustNew[*User](cache.Config{Storage: storage})
-	assert.NoError(t, err)
-
-	testUnmarshaler(t, c)
-}
-
-func TestFileGob(t *testing.T) {
-	path := fmt.Sprintf("%s/%s.jsonl", t.TempDir(), t.Name())
-	t.Cleanup(func() {
-		assert.NoError(t, os.Remove(path))
-	})
-	storage, err := cache.NewFile(path)
-	assert.NoError(t, err)
-
-	c := cache.MustNew[*User](cache.Config{Storage: storage, Codec: cache.NewGobCodec()})
-
-	testUnmarshaler(t, c)
-}
-
 func TestFSJSON(t *testing.T) {
 	dir := t.TempDir()
 	storage, err := cache.NewFS(dir)

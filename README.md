@@ -122,7 +122,7 @@ are safe to repeat.
 - Token-checked Redis leases with optional renewal.
 
 ### dsync/cache
-- Typed Redis, file, and FS storage with pluggable codecs; use dsync/singleflight for cross-process fills.
+- Typed Redis and FS storage with pluggable codecs; use dsync/singleflight for cross-process fills.
 
 ### http
 - **auth**: Basic, Bearer, and JWT middleware.

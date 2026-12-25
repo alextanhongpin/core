@@ -11,7 +11,7 @@ import (
 )
 
 // Storage is the set of operations every backend in this package implements
-// ([Redis], [File] and [FS] for raw bytes, [Cache] for typed values).
+// ([Redis] and [FS] for raw bytes, [Cache] for typed values).
 //
 // TTL conventions are the same for all backends:
 //   - ttl > 0 expires the key after ttl.

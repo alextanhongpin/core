@@ -2,8 +2,8 @@
 
 Typed key/value storage on Redis or local disk behind one interface.
 
-**Use it when** you want a small, typed cache API over Redis, a persistent
-local cache file, or to memoize function results on disk.
+**Use it when** you want a small, typed cache API over Redis or a local
+directory, or to memoize function results on disk.
 
 **Use something else when** you need an in-memory LRU (use a dedicated
 library), a single fill across processes
@@ -15,7 +15,7 @@ go get github.com/alextanhongpin/core/dsync/cache
 ```
 
 **Requirements:** Go 1.27+ (from `go.mod`). **Redis 8.4+** for
-`Redis.CompareAndSwap` and `Redis.CompareAndDelete` (`SET IFDEQ`, `DELEX`). `File`/`FS` need no
+`Redis.CompareAndSwap` and `Redis.CompareAndDelete` (`SET IFDEQ`, `DELEX`). `FS` needs no
 Redis. Full reference: [pkg.go.dev](https://pkg.go.dev/github.com/alextanhongpin/core/dsync/cache).
 
 ## Quick start
@@ -76,13 +76,12 @@ deletes the key.) Keys are used exactly as you pass them; add your own prefix.
 
 ```go
 func NewRedis(client *redis.Client) (*Redis, error) // one atomic Redis command per call
-func NewFile(path string) (*File, error)            // all entries in one JSON file; Unix only
 func NewFS(dir string) (*FS, error)                 // one file per key in dir
 func New[T any](cfg Config) (*Cache[T], error)      // typed values on any Storage[[]byte]
 // MustNewRedis, MustNew[T] have the same parameters and panic instead of returning an error.
 ```
 
-`*Redis`, `*File`, `*FS` implement `Storage[[]byte]`; `*Cache[T]` implements
+`*Redis` and `*FS` implement `Storage[[]byte]`; `*Cache[T]` implements
 `Storage[T]`. The methods (shown for `Storage[T]`):
 
 ```go
@@ -103,7 +102,7 @@ Close() error
 ```
 
 `loaded` is `true` when the value already existed and `false` when this call
-stored it. `File` and `FS` also have `Size(ctx context.Context) (int, error)`.
+stored it. `FS` also has `Size(ctx context.Context) (int, error)`.
 
 ### Codecs
 
@@ -143,7 +142,7 @@ More runnable examples are in [example_test.go](example_test.go).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `Storage` | `Storage[[]byte]` | required | `*Redis`, `*File`, `*FS` or your own. `Cache.Close` closes it. |
+| `Storage` | `Storage[[]byte]` | required | `*Redis`, `*FS` or your own. `Cache.Close` closes it. |
 | `Codec` | `Codec` | JSON | See [Codecs](#codecs). |
 
 ## How it works
@@ -161,18 +160,14 @@ process** (via `golang.org/x/sync/singleflight`). Two processes can both run
 [singleflight](../singleflight/)'s `Cache` when `create` must run once across
 processes.
 
-### Local storages
+### Local storage
 
-- **File** keeps everything in memory and, on every write, writes the whole map
-  to a temp file, fsyncs it and renames it over `path`. It holds an exclusive
-  `flock` on `path + ".lock"` while open, so a second `NewFile` on the same path
-  (any process) **blocks until the first is closed**.
 - **FS** stores each entry (expiry and value) in a file named by the SHA-256 of
   the key. Each file is replaced atomically (temp file, fsync, rename), so a
   crash leaves either the old entry or the new one. It does no cross-process
   locking: one `FS` per directory. Files written by v0.3.0 and earlier are
   ignored; delete the directory when upgrading to reclaim the space.
-- Expired entries in File/FS are removed lazily when they are read.
+- Expired entries in FS are removed lazily when they are read.
 
 ## Errors
 
@@ -180,7 +175,7 @@ processes.
 |---|---|---|
 | `ErrNotExist` | Key missing or expired. Also from `CompareAndSwap`/`CompareAndDelete` when the value doesn't match. | Treat as a cache miss. |
 | `ErrExists` | `StoreOnce` on an existing key. | Key is already set; load it or ignore. |
-| `ErrClosed` | `File`/`FS` used after `Close`. | Bug in your lifecycle code. |
+| `ErrClosed` | `FS` used after `Close`. | Bug in your lifecycle code. |
 
 Errors from your callbacks, the codec and Redis are returned unchanged (use
 `errors.Is`/`errors.As`). Failed `create` calls are never cached.
@@ -189,7 +184,7 @@ Errors from your callbacks, the codec and Redis are returned unchanged (use
 
 - **You own the Redis client.** `Redis.Close` and `Cache.Close` on a Redis
   storage do nothing to the client.
-- **Close `File` and `FS`.** `File` holds a file lock until closed.
+- **Close `FS`** to release its directory handle.
 - `Cache.CompareAndSwap` compares *encoded bytes*; use a codec that encodes
   equal values identically (JSON does for structs and maps).
 - `GoFunc` keys on the `name` you pass: functions that share a storage need

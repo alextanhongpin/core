@@ -13,6 +13,6 @@ var (
 	// ErrExists is returned by StoreOnce when the key already exists.
 	ErrExists = errors.New("already exists")
 
-	// ErrClosed is returned by [File] and [FS] after Close.
+	// ErrClosed is returned by [FS] after Close.
 	ErrClosed = errors.New("cache: closed")
 )

@@ -3,53 +3,10 @@ package cache_test
 import (
 	"errors"
 	"github.com/alextanhongpin/core/dsync/cache"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 )
 
-func TestFileOwnsValuesAndPersistsExpiry(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "cache.json")
-	f, err := cache.NewFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	value := []byte("original")
-	if err := f.Store(t.Context(), "k", value, 0); err != nil {
-		t.Fatal(err)
-	}
-	value[0] = 'x'
-	got, err := f.Load(t.Context(), "k")
-	if err != nil || string(got) != "original" {
-		t.Fatalf("%q %v", got, err)
-	}
-	got[0] = 'x'
-	if ttl, err := f.TTL(t.Context(), "k"); err != nil || ttl != -1 {
-		t.Fatalf("TTL %v %v", ttl, err)
-	}
-	if err := f.Expire(t.Context(), "k", time.Hour); err != nil {
-		t.Fatal(err)
-	}
-	f.Close()
-	reopened, err := cache.NewFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reopened.Close()
-	if ttl, err := reopened.TTL(t.Context(), "k"); err != nil || ttl <= 0 {
-		t.Fatalf("expiry lost: %v %v", ttl, err)
-	}
-	if err := f.Store(t.Context(), "k", []byte("closed"), 0); !errors.Is(err, cache.ErrClosed) {
-		t.Fatal(err)
-	}
-	if _, err := f.Delete(t.Context(), "missing"); !errors.Is(err, cache.ErrClosed) {
-		t.Fatal(err)
-	}
-	if _, err := f.Size(t.Context()); !errors.Is(err, cache.ErrClosed) {
-		t.Fatal(err)
-	}
-}
 func TestFSExpiryResetDeleteAndSize(t *testing.T) {
 	dir := t.TempDir()
 	f, err := cache.NewFS(dir)
@@ -92,20 +49,6 @@ func TestFSExpiredEntryIsRemoved(t *testing.T) {
 		t.Fatalf("expired file retained: %d %v", n, err)
 	}
 }
-func TestFileDecodeFailureReleasesResources(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "bad.json")
-	os.WriteFile(path, []byte("invalid"), 0600)
-	if _, err := cache.NewFile(path); err == nil {
-		t.Fatal("bad JSON accepted")
-	}
-	os.WriteFile(path, []byte("{}"), 0600)
-	f, err := cache.NewFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Close()
-}
-
 func TestFSStorage(t *testing.T) {
 	f, err := cache.NewFS(t.TempDir())
 	if err != nil {
@@ -113,4 +56,22 @@ func TestFSStorage(t *testing.T) {
 	}
 	defer f.Close()
 	testStorage(t, f)
+}
+
+func TestFSClosed(t *testing.T) {
+	f, err := cache.NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Store(t.Context(), "k", nil, 0); !errors.Is(err, cache.ErrClosed) {
+		t.Fatal(err)
+	}
+	if _, err := f.Delete(t.Context(), "k"); !errors.Is(err, cache.ErrClosed) {
+		t.Fatal(err)
+	}
 }
