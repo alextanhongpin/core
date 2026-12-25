@@ -22,7 +22,7 @@ func TestGoFunc_Gob(t *testing.T) {
 		return data{Value: v}, nil
 	},
 		storage,
-		cache.NewGobCodec(),
+		cache.GobCodec{},
 	)
 
 	ctx := t.Context()
@@ -51,7 +51,7 @@ func TestGoFunc_JSON(t *testing.T) {
 		return data{Value: v}, nil
 	},
 		storage,
-		cache.NewJSONCodec(),
+		cache.JSONCodec{},
 	)
 
 	ctx := t.Context()

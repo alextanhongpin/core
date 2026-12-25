@@ -19,7 +19,7 @@ import (
 // share results. Change it to discard results after changing what fn returns.
 func GoFunc[K, V any](name string, fn func(context.Context, K) (V, error), c Storage[[]byte], codec Codec) func(context.Context, K) (V, error) {
 	if codec == nil {
-		codec = NewJSONCodec()
+		codec = JSONCodec{}
 	}
 	return func(ctx context.Context, args K) (V, error) {
 		var zero V

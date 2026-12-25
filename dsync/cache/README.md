@@ -106,12 +106,12 @@ stored it. `FS` also has `Size(ctx context.Context) (int, error)`.
 
 ### Codecs
 
-`Codec` turns values into bytes. Both codecs are empty structs, so either form works:
+`Codec` turns values into bytes. The zero value of each codec is ready to use:
 
 ```go
 cache.Config{Storage: s}                               // JSON (default when Codec is nil)
-cache.Config{Storage: s, Codec: cache.NewJSONCodec()}  // or &cache.JSONCodec{} / cache.JSONCodec{}
-cache.Config{Storage: s, Codec: cache.NewGobCodec()}   // or cache.GobCodec{}; Go-only bytes, allows non-string map keys
+cache.Config{Storage: s, Codec: cache.JSONCodec{}} // the same, explicitly
+cache.Config{Storage: s, Codec: cache.GobCodec{}}  // Go-only bytes, allows non-string map keys
 ```
 
 ### GoFunc

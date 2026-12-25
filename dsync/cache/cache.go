@@ -4,26 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"strings"
 	"time"
 )
-
-// Separator builds and parses composite keys such as "users:42".
-//
-//	sep := cache.Separator(':')
-//	key := sep.Join("users", "42") // "users:42"
-//	parts := sep.Split(key)        // ["users" "42"]
-type Separator rune
-
-// Join joins s with the separator.
-func (sep Separator) Join(s ...string) string {
-	return strings.Join(s, string(sep))
-}
-
-// Split splits s on the separator.
-func (sep Separator) Split(s string) []string {
-	return strings.Split(s, string(sep))
-}
 
 var _ Storage[any] = (*Cache[any])(nil)
 
@@ -43,7 +25,7 @@ type Config struct {
 // WithDefaults returns a copy of c with unset optional fields filled in.
 func (c Config) WithDefaults() Config {
 	if c.Codec == nil {
-		c.Codec = NewJSONCodec()
+		c.Codec = JSONCodec{}
 	}
 	return c
 }
@@ -63,7 +45,7 @@ func (c Config) Validate() error {
 // [Codec]. It is safe for concurrent use. Its methods behave like the
 // corresponding [Storage] methods; see there for TTL and error conventions.
 type Cache[T any] struct {
-	storage C[[]byte]
+	storage Storage[[]byte]
 	codec   Codec
 }
 

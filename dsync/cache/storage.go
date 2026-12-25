@@ -77,9 +77,6 @@ type Storage[T any] interface {
 	Delete(ctx context.Context, keys ...string) (int64, error)
 }
 
-// C is a short alias for [Storage], kept for backward compatibility.
-type C[T any] = Storage[T]
-
 // loadOrCreate implements LoadOrCreate for the byte backends. It coalesces
 // fills per key within group; followers share the leader's context and result.
 func loadOrCreate(ctx context.Context, group *singleflight.Group, s Storage[[]byte], key string, create func(context.Context, string) ([]byte, time.Duration, error)) ([]byte, bool, error) {

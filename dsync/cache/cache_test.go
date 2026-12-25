@@ -39,7 +39,7 @@ func TestRedisJSON(t *testing.T) {
 }
 
 func TestRedisGob(t *testing.T) {
-	c := cache.MustNew[*User](cache.Config{Storage: cache.MustNewRedis(newClient(t)), Codec: cache.NewGobCodec()})
+	c := cache.MustNew[*User](cache.Config{Storage: cache.MustNewRedis(newClient(t)), Codec: cache.GobCodec{}})
 
 	testUnmarshaler(t, c)
 }
@@ -59,12 +59,12 @@ func TestFSGob(t *testing.T) {
 	storage, err := cache.NewFS(dir)
 	assert.NoError(t, err)
 
-	c := cache.MustNew[*User](cache.Config{Storage: storage, Codec: cache.NewGobCodec()})
+	c := cache.MustNew[*User](cache.Config{Storage: storage, Codec: cache.GobCodec{}})
 
 	testUnmarshaler(t, c)
 }
 
-func testUnmarshaler(t *testing.T, c cache.C[*User]) {
+func testUnmarshaler(t *testing.T, c cache.Storage[*User]) {
 	t.Helper()
 	t.Cleanup(func() {
 		_ = c.Close()
@@ -175,13 +175,10 @@ func testUnmarshaler(t *testing.T, c cache.C[*User]) {
 	})
 
 	t.Run("load or store", func(t *testing.T) {
-		sep := cache.Separator(':')
-		key := sep.Join("users", t.Name())
+		key := "users:" + t.Name()
 
 		is := assert.New(t)
 		create := func(ctx context.Context, key string) (*User, time.Duration, error) {
-			parts := sep.Split(key)
-			t.Log("fetching", parts[1])
 			return john, time.Minute, nil
 		}
 

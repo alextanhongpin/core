@@ -90,10 +90,3 @@ func ExampleGoFunc() {
 	// 16 <nil>
 	// 16 <nil>
 }
-
-func ExampleSeparator() {
-	sep := cache.Separator(':')
-	key := sep.Join("users", "42")
-	fmt.Println(key, sep.Split(key))
-	// Output: users:42 [users 42]
-}
