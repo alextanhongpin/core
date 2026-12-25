@@ -112,11 +112,15 @@ r, err := retry.New(cfg)
 
 `NonRetryableErrors` preserves the operation error and checks each target with `errors.Is(err, target)`. It copies the target slice. Custom policies return `(classifiedError, retryable)`; classified errors are retained, with the original error used if classification returns nil. Context cancellation is always terminal.
 
+A `context.DeadlineExceeded` is always terminal once the context passed to `Do` has ended. While that context is alive, the error came from a shorter timeout inside the callback, and the policy decides. The default policy does not retry it. `NonRetryableErrors` does, unless `context.DeadlineExceeded` is one of its targets. An attempt that timed out may still have taken effect, so retry it only if the operation is safe to repeat.
+
+Retry also repeats local rejections unless the policy excludes them, for example an open circuit breaker or a rate-limit denial. See [Combining packages](../COMBINING.md).
+
 Use `errors.Is` to inspect:
 
 - `ErrLimitExceeded`: the retry count was exhausted; wraps the last classified error.
 - `ErrThrottled`: the shared retry budget rejected another attempt; wraps the last classified error.
-- `ErrCanceled`: a context cancellation or deadline stopped execution; wraps the context error and any custom cancellation cause. Ordinary permanent errors do not receive this label.
+- `ErrCanceled`: a context cancellation or deadline stopped execution; wraps the context error and any custom cancellation cause. If it stopped a wait between attempts, it also wraps the last operation error. Ordinary permanent errors do not receive this label.
 
 Cancellation is checked before initial invocation, retry admission, and invocation after backoff. Callbacks must cooperate with context cancellation; the package cannot interrupt running callbacks. Cancellation racing with invocation can still allow that invocation. A successful callback returns success.
 

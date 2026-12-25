@@ -63,6 +63,8 @@ func canceled(ctx context.Context) error {
 // Cancellation is checked before admission and invocation, but cancellation
 // racing with invocation remains cooperative. A successful callback returns nil.
 // Terminal budget errors wrap the last classified error, not the full history.
+// A deadline error is terminal once ctx itself has ended. While ctx is alive it
+// came from a shorter timeout inside fn, so Retryable decides.
 func (r *Retry) Do(ctx context.Context, fn func(context.Context) error) error {
 	var last error
 	for attempt := 0; ; attempt++ {
@@ -77,11 +79,11 @@ func (r *Retry) Do(ctx context.Context, fn func(context.Context) error) error {
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				return canceled(ctx)
+				return errors.Join(canceled(ctx), last)
 			case <-timer.C:
 			}
 			if err := canceled(ctx); err != nil {
-				return err
+				return errors.Join(err, last)
 			}
 		}
 		err := fn(ctx)
@@ -92,17 +94,20 @@ func (r *Retry) Do(ctx context.Context, fn func(context.Context) error) error {
 		if cancelErr := canceled(ctx); cancelErr != nil {
 			return cancelErr
 		}
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if errors.Is(err, context.Canceled) {
 			return errors.Join(ErrCanceled, err)
 		}
 		classified, again := r.cfg.Retryable(err)
 		if classified == nil {
 			classified = err
 		}
-		if errors.Is(classified, context.Canceled) || errors.Is(classified, context.DeadlineExceeded) {
+		if errors.Is(classified, context.Canceled) {
 			return errors.Join(ErrCanceled, classified)
 		}
 		if !again {
+			if errors.Is(classified, context.DeadlineExceeded) {
+				return errors.Join(ErrCanceled, classified)
+			}
 			return classified
 		}
 		last = classified

@@ -175,3 +175,50 @@ func TestPolicyCannotRetryCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Regression: a deadline error from an attempt's own timeout was terminal even
+// though the operation still had time left.
+func TestAttemptTimeoutIsRetriedIfPolicyAllows(t *testing.T) {
+	r, err := retry.New(retry.Config{MaxRetries: 2, Backoff: retry.NewConstantBackoff(0), Retryable: retry.NonRetryableErrors()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	attempt := func(ctx context.Context) error {
+		if calls++; calls == 1 {
+			ctx, cancel := context.WithTimeout(ctx, time.Millisecond)
+			defer cancel()
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
+	}
+	if err := r.Do(t.Context(), attempt); err != nil || calls != 2 {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+
+	// The caller's own deadline stays terminal whatever the policy says.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+	defer cancel()
+	calls = 0
+	err = r.Do(ctx, func(ctx context.Context) error { calls++; <-ctx.Done(); return ctx.Err() })
+	if calls != 1 || !errors.Is(err, retry.ErrCanceled) {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}
+
+// Regression: cancellation during backoff hid why the operation was failing.
+func TestCancellationDuringBackoffKeepsLastError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, err := retry.New(retry.Config{MaxRetries: 2, Backoff: retry.NewConstantBackoff(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		err = r.Do(ctx, func(context.Context) error { return errors.ErrUnsupported })
+		if !errors.Is(err, retry.ErrCanceled) || !errors.Is(err, errors.ErrUnsupported) {
+			t.Fatal(err)
+		}
+	})
+}
