@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math/rand/v2"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -344,7 +344,6 @@ func TestLock_DoTimeout(t *testing.T) {
 		client = lock.NewClient(redistest.Client(t))
 		is     = assert.New(t)
 		key    = t.Name()
-		logger = slog.New(slog.NewTextHandler(t.Output(), nil))
 		cfg    = lock.Config{
 			LockTTL:      50 * time.Millisecond,
 			RefreshRatio: 0,
@@ -353,7 +352,6 @@ func TestLock_DoTimeout(t *testing.T) {
 		locker = lock.MustNew(client, cfg)
 	)
 
-	_ = logger
 	err := locker.Do(t.Context(), key, func(ctx context.Context) error {
 		time.Sleep(100 * time.Millisecond)
 		return assert.AnError
@@ -382,9 +380,7 @@ func runInLock(t *testing.T, ctx context.Context, fn func(context.Context) error
 	)
 
 	client := lock.NewClient(rc)
-	logger := slog.New(slog.NewTextHandler(t.Output(), nil))
 	locker := lock.MustNew(client, cfg)
-	_ = logger
 	return locker.Do(ctx, key, fn)
 }
 
@@ -554,4 +550,57 @@ func TestFunc(t *testing.T) {
 		assert.ErrorIs(t, err, wantErr)
 		assert.Equal(t, "partial-dirty-data", res, "caller owns partial results")
 	})
+}
+
+// resendHook runs the first SET twice, as go-redis does when the connection
+// drops after Redis has executed the command but before the reply arrives.
+type resendHook struct{ done atomic.Bool }
+
+func (*resendHook) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (*resendHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func (h *resendHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == "set" && h.done.CompareAndSwap(false, true) {
+			_ = next(ctx, cmd)
+			cmd.SetErr(nil)
+		}
+		return next(ctx, cmd)
+	}
+}
+
+// Regression: a resent SET NX found our own token and reported ErrLocked, so
+// the callback never ran and the key stayed blocked for the whole TTL.
+func TestLock_ResentAcquire(t *testing.T) {
+	rc := redistest.Client(t)
+	hook := new(resendHook)
+	rc.AddHook(hook)
+	locker := lock.MustNew(lock.NewClient(rc), lock.Config{LockTTL: time.Minute, Retry: lock.NoRetry()})
+
+	ran := false
+	err := locker.Do(t.Context(), t.Name(), func(context.Context) error {
+		ran = true
+		return nil
+	})
+	assert.NoError(t, err)
+	assert.True(t, ran)
+	assert.True(t, hook.done.Load())
+	assertNoKey(t)
+}
+
+func TestClient_Lock(t *testing.T) {
+	rc := redistest.Client(t)
+	c := lock.NewClient(rc)
+	ctx, key := t.Context(), t.Name()
+
+	assert.NoError(t, c.Lock(ctx, key, "a", time.Second))
+	assert.ErrorIs(t, c.Lock(ctx, key, "b", time.Minute), lock.ErrLocked)
+
+	// The owner's token succeeds again and gets the full TTL.
+	assert.NoError(t, c.Lock(ctx, key, "a", time.Minute))
+	assert.Greater(t, rc.PTTL(ctx, key).Val(), 50*time.Second)
+	assert.NoError(t, c.Unlock(ctx, key, "a"))
 }

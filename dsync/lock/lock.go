@@ -86,7 +86,8 @@ func DefaultRetry() Retry {
 }
 
 // NoRetry makes a single acquisition attempt. Use it in Config.Retry to fail
-// fast with ErrLocked instead of waiting when the key is busy.
+// fast with ErrLocked instead of waiting when the key is busy, whether the
+// holder is another process or another caller of the same Locker.
 func NoRetry() Retry { return noRetry{} }
 
 type noRetry struct{}
@@ -128,7 +129,9 @@ type permit struct{ ch chan struct{} }
 
 // Locker runs callbacks while holding a Redis lease on a key. It is safe for
 // concurrent use; callers in the same process that use the same key queue
-// locally instead of all polling Redis. Construct it with New.
+// locally instead of all polling Redis (except with NoRetry). Only ctx limits
+// the time spent in that queue; Config.Retry applies afterwards. Construct it
+// with New.
 //
 // Locker also exposes its Backend's Lock, Extend and Unlock methods for callers
 // that manage leases by hand.
@@ -167,7 +170,7 @@ func MustNew(c Backend, cfg Config) *Locker {
 // or, with renewal disabled, when LockTTL elapses; context.Cause tells which.
 // Do always waits for fn to return before releasing the lease, so fn must stop
 // promptly when its context is canceled. fn must not call Do with the same key:
-// that deadlocks.
+// that deadlocks (with NoRetry, it returns ErrLocked).
 //
 // The returned error joins fn's error, any lease-loss cause and any release
 // error; test it with errors.Is. If the key stays busy, Do returns an error
@@ -180,10 +183,18 @@ func (l *Locker) Do(ctx context.Context, key string, fn func(context.Context) er
 		return errors.New("lock: key and callback are required")
 	}
 	p, _, _ := l.permits.LoadOrCreate(key)
-	select {
-	case p.ch <- struct{}{}:
-	case <-ctx.Done():
-		return context.Cause(ctx)
+	if _, ok := l.cfg.Retry.(noRetry); ok {
+		select {
+		case p.ch <- struct{}{}:
+		default:
+			return ErrLocked
+		}
+	} else {
+		select {
+		case p.ch <- struct{}{}:
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		}
 	}
 	defer func() { <-p.ch }()
 	if ctx.Err() != nil {
@@ -230,6 +241,14 @@ func (l *Locker) Do(ctx context.Context, key string, fn func(context.Context) er
 		defer timeoutCancel()
 		workCtx = timeoutCtx
 	}
+	// With renewal, a timer cancels fn at expiry. The deadline on the renewal
+	// call is not enough: go-redis ignores it while waiting for a reply, unless
+	// ContextTimeoutEnabled is set.
+	var expiry *time.Timer
+	if refresh > 0 {
+		expiry = time.AfterFunc(time.Until(expiresAt), func() { cancel(ErrExpired) })
+		defer expiry.Stop()
+	}
 	stop, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(stopped)
@@ -259,6 +278,7 @@ func (l *Locker) Do(ctx context.Context, key string, fn func(context.Context) er
 					return
 				}
 				expiresAt = start.Add(l.cfg.LockTTL)
+				expiry.Reset(time.Until(expiresAt))
 			}
 		}
 	}()
