@@ -29,6 +29,9 @@ call go-redis directly (`BFAdd`, `CFAdd`, `CMSIncrBy`, `TopKAdd`, `TDigestAdd`,
 Each package README has a copy-paste quick start, an explanation of how it works,
 the configuration table and the errors you should handle.
 
+To nest several of them around one operation, see
+[Combining packages](../sync/COMBINING.md).
+
 ## Shared conventions
 
 The packages follow the same general shape (exact constructor names differ; see

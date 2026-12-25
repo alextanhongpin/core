@@ -19,6 +19,8 @@ Each package is an independent Go module. Install and test it from its own direc
 | [snapshot](./snapshot/) | Notifications triggered by count and time policies. |
 | [throttle](./throttle/) | Limit concurrent operations and queued admission. |
 
+See [Combining packages](./COMBINING.md) for how to nest retry, throttle, rate limit and circuit breaker around one call.
+
 Check the individual package documentation for public APIs, configuration, cancellation, and cleanup contracts. Channel pipelines require consumers to drain their outputs; context cancellation at a source does not make every downstream stage cancelable. Weak caches do not promise permanent retention or exactly one call to a value factory.
 
 ## Installation
