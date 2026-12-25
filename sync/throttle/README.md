@@ -77,7 +77,7 @@ type Config struct {
 	BacklogLimit   int           // extra callers allowed to wait; 0 = no queue
 	BacklogTimeout time.Duration // max wait for a slot; 0 = do not wait
 }
-func DefaultConfig() Config // Limit 1000, BacklogLimit 100, BacklogTimeout 10s
+func DefaultConfig() Config // Limit 1000, BacklogLimit 100, BacklogTimeout 500ms
 func (Config) WithDefaults() Config
 func (Config) Validate() error
 
@@ -110,8 +110,14 @@ var ErrCapacityExceeded, ErrTimeout error
 - **Errors.** `fn`'s error is returned as is; use `errors.Is` for
   `ErrCapacityExceeded`, `ErrTimeout`, `context.Canceled` and
   `context.DeadlineExceeded`.
-- **`Func`.** With retry outside the throttle, one permit covers attempts and
-  backoff; inside retry, each attempt takes its own permit.
+- **`Func`.** Put retry outside the throttle, so each attempt takes its own
+  permit. With the throttle outside retry, one permit is held through all
+  attempts and backoff.
+- **Sizing.** Set `Limit` to what the protected resource can handle at once.
+  Keep the time to work through the queue, `(Limit + BacklogLimit) / throughput`,
+  below your clients' timeout. Otherwise, after an overload, the queue holds
+  only calls whose clients have given up, and retries keep it full: the service
+  stays overloaded after the cause is gone.
 - **Limitations.** Limits are per `Throttler` instance, not shared across
   processes. No reentrancy: calling `Do` from inside `fn` on a full throttler
   can deadlock or time out.
