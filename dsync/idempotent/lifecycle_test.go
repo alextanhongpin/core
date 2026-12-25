@@ -33,7 +33,7 @@ func TestRenewalLossCancelsAndJoinsTask(t *testing.T) {
 			}
 			finished = true
 			return 42, nil
-		}), 1, time.Second, time.Hour)
+		}), 1, time.Now(), time.Second, time.Hour)
 		if !finished || !client.cleanup.Load() || !errors.Is(err, ErrLockConflict) {
 			t.Fatalf("finished=%v cleanup=%v err=%v", finished, client.cleanup.Load(), err)
 		}

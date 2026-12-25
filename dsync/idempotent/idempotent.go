@@ -43,7 +43,8 @@ var (
 
 	// ErrLockConflict is returned when this caller lost ownership of the
 	// in-flight entry, for example because it expired (LockTTL elapsed without
-	// a successful renewal) or was replaced. The task's result was NOT stored.
+	// a successful renewal) or was replaced. The task's result was NOT stored,
+	// but its side effects may have happened.
 	ErrLockConflict = errors.New("idempotent: lock expired or is already held by another process")
 
 	// ErrEmptyKey is returned when an empty key is provided.
@@ -247,12 +248,17 @@ func (i *Idempotent) Handler[K, V any](fn Task[K, V], cfg HandlerConfig) (Handle
 		if err != nil {
 			return zero, false, fmt.Errorf("marshaling in-flight entry: %w", err)
 		}
+		// Measured before the entry is written, so the local view of the lease
+		// never outlives the entry in Redis.
+		acquiredAt := time.Now()
 		raw, loaded, err := i.client.LoadOrStore(ctx, key, string(inflight), cfg.LockTTL)
 		if err != nil {
 			return zero, false, fmt.Errorf("loading or storing: %w", err)
 		}
 
-		if loaded {
+		// Finding our own entry means the client resent the command after losing
+		// the first reply: the key is ours.
+		if loaded && raw != string(inflight) {
 			// Key already exists: replay the stored result.
 			res, err := parse[K, V](req, raw)
 			if err != nil {
@@ -262,7 +268,7 @@ func (i *Idempotent) Handler[K, V any](fn Task[K, V], cfg HandlerConfig) (Handle
 		}
 
 		// Key was freshly stored: run the function while holding the lease.
-		res, err := i.runInLock(ctx, key, string(inflight), fn, req, cfg.LockTTL, cfg.KeepTTL)
+		res, err := i.runInLock(ctx, key, string(inflight), fn, req, acquiredAt, cfg.LockTTL, cfg.KeepTTL)
 		return res, false, err
 	}), nil
 }
@@ -272,20 +278,24 @@ func (i *Idempotent) getMutex(key string) *permit {
 	return p
 }
 
-// runInLock executes fn while holding the distributed Redis lease.
+// runInLock executes fn while holding the distributed Redis lease, which was
+// acquired no earlier than acquiredAt.
 //
-// A background goroutine renews the lease every lockRefreshRatio*lockTTL
-// until fn returns. If a renewal fails, the task context is canceled and the
-// result is discarded. If fn succeeds, the in-flight entry is atomically
-// replaced with the completed response, even if the caller's context was
-// canceled in the meantime (the work has already happened, so it must not be
-// repeated). On any failure or panic the in-flight entry is deleted.
+// A background goroutine renews the lease until fn returns. If the lease is
+// lost or expires, the task context is canceled with [ErrLockConflict].
+//
+// If fn succeeds, the in-flight entry is atomically replaced with the completed
+// response, even if the caller's context was canceled or a renewal failed in
+// the meantime: the work has already happened, so it must not be repeated. If
+// that replacement may have been applied but could not be confirmed, the key is
+// left to expire. On any other failure or panic the in-flight entry is deleted.
 func (i *Idempotent) runInLock[K, V any](
 	ctx context.Context,
 	key string,
 	oldValue string,
 	fn Task[K, V],
 	req K,
+	acquiredAt time.Time,
 	lockTTL, keepTTL time.Duration,
 ) (value V, err error) {
 	var zero V
@@ -295,33 +305,11 @@ func (i *Idempotent) runInLock[K, V any](
 	// Renewal is tied to fn's lifetime, not the caller's context: a task that
 	// keeps running after the caller cancels still owns the key.
 	detached := context.WithoutCancel(ctx)
-	var leaseErr error
-	stop, stopped := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(stopped)
-		ticker := time.NewTicker(time.Duration(float64(lockTTL) * lockRefreshRatio))
-		defer ticker.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-ticker.C:
-				rctx, rcancel := context.WithTimeout(detached, lockTTL)
-				err := i.client.CompareAndSwap(rctx, key, oldValue, oldValue, lockTTL)
-				rcancel()
-				if err != nil {
-					leaseErr = fmt.Errorf("renewing lease: %w", err)
-					cancel(leaseErr)
-					return
-				}
-			}
-		}
-	}()
-	stopRefresh := sync.OnceFunc(func() { close(stop); <-stopped })
-	succeeded := false
+	stopRenewal := i.renew(detached, key, oldValue, acquiredAt, lockTTL, cancel)
+	release := true
 	defer func() {
-		stopRefresh()
-		if !succeeded {
+		stopRenewal()
+		if release {
 			cleanupCtx, cleanupCancel := context.WithTimeout(detached, cleanupTimeout)
 			defer cleanupCancel()
 			if cleanupErr := i.client.CompareAndDelete(cleanupCtx, key, oldValue); cleanupErr != nil {
@@ -331,27 +319,100 @@ func (i *Idempotent) runInLock[K, V any](
 	}()
 
 	res, err := fn.Do(workCtx, req)
-	stopRefresh() // leaseErr is safe to read after this.
-	if leaseErr != nil {
-		return zero, errors.Join(err, leaseErr)
-	}
+	stopRenewal()
 	if err != nil {
 		if cause := context.Cause(workCtx); cause != nil && !errors.Is(err, cause) {
 			err = errors.Join(err, cause)
 		}
 		return zero, fmt.Errorf("executing function: %w", err)
 	}
-	b, err := json.Marshal(&data[K, V]{Done: true, Request: req, Response: res})
+	b, err := json.Marshal(&data[K, V]{Done: true, Token: uuid.NewV7(), Request: req, Response: res})
 	if err != nil {
 		return zero, fmt.Errorf("marshaling completed entry: %w", err)
 	}
 	commitCtx, commitCancel := context.WithTimeout(detached, cleanupTimeout)
 	defer commitCancel()
-	if err := i.client.CompareAndSwap(commitCtx, key, oldValue, string(b), keepTTL); err != nil {
+	if err := i.commit(commitCtx, key, oldValue, string(b), keepTTL); err != nil {
+		release = errors.Is(err, ErrLockConflict)
 		return zero, fmt.Errorf("storing completed response: %w", err)
 	}
-	succeeded = true
+	release = false
 	return res, nil
+}
+
+// renew extends the lease every lockRefreshRatio*lockTTL until the returned
+// function is called, which also waits for the last attempt to finish. Failed
+// attempts are retried while the lease lasts. It calls cancel with an
+// [ErrLockConflict] as soon as the lease is lost or expires.
+func (i *Idempotent) renew(ctx context.Context, key, value string, acquiredAt time.Time, lockTTL time.Duration, cancel context.CancelCauseFunc) (stop func()) {
+	ctx, stopRenewal := context.WithCancel(ctx)
+	expiresAt := acquiredAt.Add(lockTTL)
+	// A timer, because a store may ignore ctx while waiting for a reply (as
+	// go-redis does by default).
+	expiry := time.AfterFunc(time.Until(expiresAt), func() {
+		cancel(fmt.Errorf("lease expired before it was renewed: %w", ErrLockConflict))
+	})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		interval := time.Duration(float64(lockTTL) * lockRefreshRatio)
+		retry := max(lockTTL/20, time.Millisecond)
+		timer := time.NewTimer(interval)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+			}
+			start := time.Now()
+			attemptCtx, attemptCancel := context.WithDeadline(ctx, expiresAt)
+			err := i.client.CompareAndSwap(attemptCtx, key, value, value, lockTTL)
+			attemptCancel()
+			switch {
+			case err == nil:
+				expiresAt = start.Add(lockTTL)
+				expiry.Reset(time.Until(expiresAt))
+				timer.Reset(interval)
+			case errors.Is(err, ErrLockConflict):
+				cancel(fmt.Errorf("renewing lease: %w", err))
+				return
+			case !time.Now().Before(expiresAt):
+				return // The expiry timer cancels the task.
+			default:
+				timer.Reset(retry)
+			}
+		}
+	}()
+	return sync.OnceFunc(func() {
+		stopRenewal()
+		<-stopped
+		expiry.Stop()
+	})
+}
+
+// commit replaces the in-flight entry with the completed one, retrying failed
+// attempts until ctx ends. It returns [ErrLockConflict] only if the completed
+// entry is not stored.
+func (i *Idempotent) commit(ctx context.Context, key, inflight, completed string, keepTTL time.Duration) error {
+	delay := 50 * time.Millisecond
+	for {
+		err := i.client.CompareAndSwap(ctx, key, inflight, completed, keepTTL)
+		if errors.Is(err, ErrLockConflict) {
+			// An earlier attempt whose reply was lost may have stored the
+			// entry. Swapping it for itself succeeds only in that case.
+			err = i.client.CompareAndSwap(ctx, key, completed, completed, keepTTL)
+		}
+		if err == nil || errors.Is(err, ErrLockConflict) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(delay):
+			delay = min(2*delay, time.Second)
+		}
+	}
 }
 
 // parse interprets the stored value for an existing key:
@@ -361,7 +422,8 @@ func (i *Idempotent) runInLock[K, V any](
 //
 // Requests are compared on the exact JSON bytes that were stored, rather than
 // after decoding into K, so lossy round-trips (e.g. large integers decoded as
-// float64 when K is an interface) do not produce false mismatches.
+// float64 when K is an interface) do not produce false mismatches. Requests
+// that encode to the same JSON are therefore the same request.
 func parse[K, V any](req K, raw string) (V, error) {
 	var zero V
 	var stored struct {
@@ -394,7 +456,9 @@ func parse[K, V any](req K, raw string) (V, error) {
 // data is the JSON value stored in Redis for an idempotent key.
 //
 // In-flight entry:  Done=false, Token=<uuid>, Request=<req>
-// Completed entry:  Done=true,  Token=<zero>, Request=<req>, Response=<res>
+// Completed entry:  Done=true,  Token=<uuid>, Request=<req>, Response=<res>
+//
+// The token makes every entry unique, so a caller can recognize its own.
 type data[K, V any] struct {
 	Done     bool      `json:"done"`
 	Token    uuid.UUID `json:"token,omitzero"`
