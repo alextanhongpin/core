@@ -131,7 +131,7 @@ func (f *FS) LoadOrStore(ctx context.Context, key string, value []byte, ttl time
 
 // LoadOrCreate coalesces local fills per key without holding the storage
 // mutex during create. Factories may access other keys, but must not recursively
-// fill the same key. Followers share the leader's context and wait for it.
+// fill the same key. A fill may outlive the first caller; see [Storage].
 func (f *FS) LoadOrCreate(ctx context.Context, key string, create func(context.Context, string) ([]byte, time.Duration, error)) ([]byte, bool, error) {
 	return loadOrCreate(ctx, &f.group, f, key, create)
 }

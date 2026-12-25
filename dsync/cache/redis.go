@@ -98,8 +98,8 @@ func (r *Redis) LoadOrStore(ctx context.Context, key string, value []byte, ttl t
 
 // LoadOrCreate returns the existing value for key (loaded=true). On a miss it
 // calls create, stores the result with SET NX and returns it (loaded=false).
-// Concurrent callers in this process share one create call, which runs with
-// the first caller's context. Other processes may call create at the same
+// Concurrent callers in this process share one create call, which may outlive
+// the first caller; see [Storage]. Other processes may call create at the same
 // time; the first SET wins and the others load its value. Use
 // github.com/alextanhongpin/core/dsync/singleflight if create must run only
 // once across processes.

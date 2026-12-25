@@ -155,7 +155,12 @@ maps each method to a single command (`GET`, `SET`, `SET NX`, `SET NX GET`,
 is atomic.
 
 `LoadOrCreate` on a storage or `Cache` only de-duplicates calls **inside one
-process** (via `golang.org/x/sync/singleflight`). Two processes can both run
+process** (via `golang.org/x/sync/singleflight`). If the first caller gives up,
+it returns at once, but `create` gets 30 more seconds to finish and store the
+value. `create` must therefore not use anything that ends with the request, such
+as a transaction. This lets the cache recover when loading is slower than your
+callers' deadline. If many different keys can miss at once, also limit
+concurrent `create` calls with [`sync/throttle`](../../sync/throttle/). Two processes can both run
 `create`; the first `SET NX` wins and the other gets the winner's value. Use
 [singleflight](../singleflight/)'s `Cache` when `create` must run once across
 processes.
