@@ -2,8 +2,12 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"io"
+	"slices"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // Storage is the set of operations every backend in this package implements
@@ -76,4 +80,46 @@ type Storage[T any] interface {
 // C is a short alias for [Storage], kept for backward compatibility.
 type C[T any] = Storage[T]
 
-type cache[T any] = Storage[T]
+// loadOrCreate implements LoadOrCreate for the byte backends. It coalesces
+// fills per key within group; followers share the leader's context and result.
+func loadOrCreate(ctx context.Context, group *singleflight.Group, s Storage[[]byte], key string, create func(context.Context, string) ([]byte, time.Duration, error)) ([]byte, bool, error) {
+	if create == nil {
+		return nil, false, errors.New("cache: create is required")
+	}
+	if err := context.Cause(ctx); err != nil {
+		return nil, false, err
+	}
+	curr, err := s.Load(ctx, key)
+	if err == nil {
+		return curr, true, nil
+	}
+	if !errors.Is(err, ErrNotExist) {
+		return nil, false, err
+	}
+	created := false
+	result, err, _ := group.Do(key, func() (any, error) {
+		// A previous flight may have filled the key since the check above.
+		curr, err := s.Load(ctx, key)
+		if err == nil {
+			return curr, nil
+		}
+		if !errors.Is(err, ErrNotExist) {
+			return nil, err
+		}
+		value, ttl, err := create(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		if err := context.Cause(ctx); err != nil {
+			return nil, err
+		}
+		curr, loaded, err := s.LoadOrStore(ctx, key, value, ttl)
+		created = err == nil && !loaded
+		return curr, err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	// Callers share the singleflight result; give each its own copy.
+	return slices.Clone(result.([]byte)), !created, nil
+}

@@ -25,7 +25,7 @@ func (sep Separator) Split(s string) []string {
 	return strings.Split(s, string(sep))
 }
 
-var _ cache[any] = (*Cache[any])(nil)
+var _ Storage[any] = (*Cache[any])(nil)
 
 // Config configures a [Cache].
 type Config struct {

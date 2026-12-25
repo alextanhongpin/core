@@ -3,8 +3,6 @@ package cache
 import (
 	"context"
 	"errors"
-	"slices"
-	"sync/atomic"
 	"time"
 
 	redis "github.com/redis/go-redis/v9"
@@ -21,7 +19,7 @@ type Redis struct {
 	group  singleflight.Group
 }
 
-var _ cache[[]byte] = (*Redis)(nil)
+var _ Storage[[]byte] = (*Redis)(nil)
 
 // NewRedis returns a Redis storage that uses client. The client stays owned
 // by the caller: [Redis.Close] does nothing, so close the client yourself.
@@ -105,42 +103,8 @@ func (r *Redis) LoadOrStore(ctx context.Context, key string, value []byte, ttl t
 // time; the first SET wins and the others load its value. Use
 // github.com/alextanhongpin/core/dsync/singleflight if create must run only
 // once across processes.
-func (r *Redis) LoadOrCreate(ctx context.Context, key string, create func(context.Context, string) ([]byte, time.Duration, error)) (curr []byte, loaded bool, err error) {
-	if create == nil {
-		return nil, false, errors.New("cache: create is required")
-	}
-	val, err := r.Load(ctx, key)
-	if err == nil {
-		return val, true, nil
-	}
-	if !errors.Is(err, ErrNotExist) {
-		return nil, false, err
-	}
-
-	var created atomic.Bool
-	// The "shared" value will be true if all the values are shared.
-	res, err, _ := r.group.Do(key, func() (any, error) {
-		val, ttl, err := create(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-
-		curr, loaded, err = r.LoadOrStore(ctx, key, val, ttl)
-		if err != nil {
-			return nil, err
-		}
-		if !loaded {
-			created.Store(true)
-		}
-
-		return curr, nil
-	})
-	if err != nil {
-		return nil, false, err
-	}
-
-	// Callers share the singleflight result; give each its own copy.
-	return slices.Clone(res.([]byte)), !created.Load(), nil
+func (r *Redis) LoadOrCreate(ctx context.Context, key string, create func(context.Context, string) ([]byte, time.Duration, error)) ([]byte, bool, error) {
+	return loadOrCreate(ctx, &r.group, r, key, create)
 }
 
 // LoadAndDelete atomically returns and deletes the value for key (GETDEL), or
@@ -214,11 +178,7 @@ func (r *Redis) Delete(ctx context.Context, keys ...string) (int64, error) {
 	if len(keys) == 0 {
 		return 0, nil // DEL without keys is a Redis syntax error.
 	}
-	n, err := r.client.Del(ctx, keys...).Result()
-	if errors.Is(err, redis.Nil) {
-		return 0, ErrNotExist
-	}
-	return n, err
+	return r.client.Del(ctx, keys...).Result()
 }
 
 // noExpiry maps every non-positive TTL to 0 (no expiry). go-redis treats -1ns

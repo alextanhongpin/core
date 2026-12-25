@@ -88,11 +88,6 @@ func TestFSGob(t *testing.T) {
 	c := cache.MustNew[*User](cache.Config{Storage: storage, Codec: cache.NewGobCodec()})
 
 	testUnmarshaler(t, c)
-
-	{
-		c := cache.MustNew[[]byte](cache.Config{Storage: storage, Codec: cache.NewGobCodec()})
-		testAll(t, c)
-	}
 }
 
 func testUnmarshaler(t *testing.T, c cache.C[*User]) {

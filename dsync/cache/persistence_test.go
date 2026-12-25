@@ -43,6 +43,12 @@ func TestFileOwnsValuesAndPersistsExpiry(t *testing.T) {
 	if err := f.Store(t.Context(), "k", []byte("closed"), 0); !errors.Is(err, cache.ErrClosed) {
 		t.Fatal(err)
 	}
+	if _, err := f.Delete(t.Context(), "missing"); !errors.Is(err, cache.ErrClosed) {
+		t.Fatal(err)
+	}
+	if _, err := f.Size(t.Context()); !errors.Is(err, cache.ErrClosed) {
+		t.Fatal(err)
+	}
 }
 func TestFSExpiryResetDeleteAndSize(t *testing.T) {
 	dir := t.TempDir()
@@ -98,4 +104,13 @@ func TestFileDecodeFailureReleasesResources(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Close()
+}
+
+func TestFSStorage(t *testing.T) {
+	f, err := cache.NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	testStorage(t, f)
 }

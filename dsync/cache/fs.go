@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,7 +36,7 @@ type FS struct {
 	closed bool
 }
 
-var _ cache[[]byte] = (*FS)(nil)
+var _ Storage[[]byte] = (*FS)(nil)
 
 // NewFS opens dir (creating it if needed) as an FS store.
 func NewFS(dir string) (*FS, error) {
@@ -148,43 +147,7 @@ func (f *FS) LoadOrStore(ctx context.Context, key string, value []byte, ttl time
 // mutex during create. Factories may access other keys, but must not recursively
 // fill the same key. Followers share the leader's context and wait for it.
 func (f *FS) LoadOrCreate(ctx context.Context, key string, create func(context.Context, string) ([]byte, time.Duration, error)) ([]byte, bool, error) {
-	if err := context.Cause(ctx); err != nil {
-		return nil, false, err
-	}
-	curr, err := f.Load(ctx, key)
-	if err == nil {
-		return curr, true, nil
-	}
-	if !errors.Is(err, ErrNotExist) {
-		return nil, false, err
-	}
-	if create == nil {
-		return nil, false, errors.New("cache: create is required")
-	}
-	created := false
-	result, err, _ := f.group.Do(key, func() (any, error) {
-		curr, err := f.Load(ctx, key)
-		if err == nil {
-			return curr, nil
-		}
-		if !errors.Is(err, ErrNotExist) {
-			return nil, err
-		}
-		value, ttl, err := create(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-		if err := context.Cause(ctx); err != nil {
-			return nil, err
-		}
-		curr, loaded, err := f.LoadOrStore(ctx, key, value, ttl)
-		created = err == nil && !loaded
-		return curr, err
-	})
-	if err != nil {
-		return nil, false, err
-	}
-	return slices.Clone(result.([]byte)), !created, nil
+	return loadOrCreate(ctx, &f.group, f, key, create)
 }
 
 // LoadAndDelete returns and deletes the value for key, or returns
@@ -230,10 +193,6 @@ func (f *FS) CompareAndSwap(ctx context.Context, key string, old, value []byte, 
 	defer f.mu.Unlock()
 
 	v, err := f.load(key)
-	// NOTE: This is to follow the redis implementation.
-	if errors.Is(err, ErrNotExist) {
-		return ErrNotExist
-	}
 	if err != nil {
 		return err
 	}
@@ -290,16 +249,19 @@ func (f *FS) Expire(ctx context.Context, key string, ttl time.Duration) error {
 	return f.saveIndex()
 }
 
-// Delete removes keys and returns how many value files existed.
+// Delete removes keys and returns how many existed.
 func (f *FS) Delete(ctx context.Context, keys ...string) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	var count int64
 	for _, key := range keys {
-		err := f.delete(key)
-		if errors.Is(err, os.ErrNotExist) {
+		_, err := f.load(key) // removes key if it has expired
+		if errors.Is(err, ErrNotExist) {
 			continue
+		}
+		if err == nil {
+			err = f.delete(key)
 		}
 		if err != nil {
 			return count, err

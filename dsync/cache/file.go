@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -56,37 +55,37 @@ type File struct {
 	group  singleflight.Group
 	path   string
 	closed bool
-	file   *os.File
 	close  func() error
 
-	// TODO: Add sync snapshot.
 	mu   sync.Mutex
 	data map[string]*Event
 }
 
-var _ cache[[]byte] = (*File)(nil)
+var _ Storage[[]byte] = (*File)(nil)
 
 // NewFile opens (or creates) the JSON cache file at path, creating parent
 // directories as needed, and loads its entries. It blocks until it can take
 // the exclusive lock on "<path>.lock".
 func NewFile(path string) (*File, error) {
-	f, close, err := lockFile(path)
+	release, err := lockFile(path)
 	if err != nil {
 		return nil, err
 	}
 
 	data := make(map[string]*Event)
-	err = json.NewDecoder(f).Decode(&data)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, errors.Join(err, close())
+	b, err := os.ReadFile(path)
+	if err == nil && len(b) > 0 {
+		err = json.Unmarshal(b, &data)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.Join(err, release())
 	}
 	if data == nil {
 		data = make(map[string]*Event)
 	}
 	return &File{
 		path:  path,
-		file:  f,
-		close: close,
+		close: release,
 		data:  data,
 	}, nil
 }
@@ -168,43 +167,7 @@ func (f *File) LoadOrStore(ctx context.Context, key string, value []byte, ttl ti
 // mutex during create. Factories may access other keys, but must not recursively
 // fill the same key. Followers share the leader's context and wait for it.
 func (f *File) LoadOrCreate(ctx context.Context, key string, create func(context.Context, string) ([]byte, time.Duration, error)) ([]byte, bool, error) {
-	if err := context.Cause(ctx); err != nil {
-		return nil, false, err
-	}
-	curr, err := f.Load(ctx, key)
-	if err == nil {
-		return curr, true, nil
-	}
-	if !errors.Is(err, ErrNotExist) {
-		return nil, false, err
-	}
-	if create == nil {
-		return nil, false, errors.New("cache: create is required")
-	}
-	created := false
-	result, err, _ := f.group.Do(key, func() (any, error) {
-		curr, err := f.Load(ctx, key)
-		if err == nil {
-			return curr, nil
-		}
-		if !errors.Is(err, ErrNotExist) {
-			return nil, err
-		}
-		value, ttl, err := create(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-		if err := context.Cause(ctx); err != nil {
-			return nil, err
-		}
-		curr, loaded, err := f.LoadOrStore(ctx, key, value, ttl)
-		created = err == nil && !loaded
-		return curr, err
-	})
-	if err != nil {
-		return nil, false, err
-	}
-	return slices.Clone(result.([]byte)), !created, nil
+	return loadOrCreate(ctx, &f.group, f, key, create)
 }
 
 // LoadAndDelete atomically returns and deletes the value for key, or returns
@@ -250,10 +213,6 @@ func (f *File) CompareAndSwap(ctx context.Context, key string, old, value []byte
 	defer f.mu.Unlock()
 
 	v, err := f.load(key)
-	// NOTE: This is to follow the redis implementation.
-	if errors.Is(err, ErrNotExist) {
-		return ErrNotExist
-	}
 	if err != nil {
 		return err
 	}
@@ -316,12 +275,17 @@ func (f *File) Delete(ctx context.Context, keys ...string) (int64, error) {
 
 	var count int64
 	for _, key := range keys {
-		if _, ok := f.data[key]; ok {
-			count++
-			if err := f.delete(key); err != nil {
-				return 0, err
-			}
+		_, err := f.load(key) // removes key if it has expired
+		if errors.Is(err, ErrNotExist) {
+			continue
 		}
+		if err == nil {
+			err = f.delete(key)
+		}
+		if err != nil {
+			return count, err
+		}
+		count++
 	}
 	return count, nil
 }
@@ -330,10 +294,11 @@ func (f *File) Delete(ctx context.Context, keys ...string) (int64, error) {
 // have not been read (and thus removed) yet.
 func (f *File) Size(ctx context.Context) (int, error) {
 	f.mu.Lock()
-	count := len(f.data)
-	f.mu.Unlock()
-
-	return count, nil
+	defer f.mu.Unlock()
+	if f.closed {
+		return 0, ErrClosed
+	}
+	return len(f.data), nil
 }
 
 func (f *File) load(key string) (*Event, error) {
@@ -398,21 +363,18 @@ func (f *File) flush() error {
 	return os.Rename(file.Name(), f.path)
 }
 
-func lockFile(name string) (*os.File, func() error, error) {
+// lockFile takes the exclusive lock on "<name>.lock" and returns its release
+// function.
+func lockFile(name string) (func() error, error) {
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	lock, err := os.OpenFile(name+".lock", os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
-		return nil, nil, errors.Join(err, lock.Close())
+		return nil, errors.Join(err, lock.Close())
 	}
-	release := func() error { return errors.Join(unix.Flock(int(lock.Fd()), unix.LOCK_UN), lock.Close()) }
-	file, err := os.OpenFile(name, os.O_CREATE|os.O_RDWR, 0o644)
-	if err != nil {
-		return nil, nil, errors.Join(err, release())
-	}
-	return file, sync.OnceValue(func() error { return errors.Join(file.Close(), release()) }), nil
+	return func() error { return errors.Join(unix.Flock(int(lock.Fd()), unix.LOCK_UN), lock.Close()) }, nil
 }
