@@ -35,8 +35,8 @@ type Config struct {
 	// WaitTTL is how long a caller in another process waits for the leader
 	// before giving up with ErrTimeout. Default 10s.
 	WaitTTL time.Duration
-	// PollInterval is how often a waiting caller checks whether the lease is
-	// gone, in addition to listening on Pub/Sub. Default 10ms.
+	// PollInterval is how often a waiting caller checks whether the leader still
+	// holds the lease, in addition to listening on Pub/Sub. Default 10ms.
 	PollInterval time.Duration
 }
 
@@ -66,6 +66,9 @@ func (c Config) Validate() error {
 type flight struct {
 	done chan struct{}
 	err  error
+	// canceled is set when the flight failed and the leader's own context had
+	// ended, which says nothing about the followers' contexts.
+	canceled bool
 }
 type lease struct{ key, token string }
 type leaseContextKey struct{}
@@ -117,36 +120,42 @@ func leaseKey(key string) string {
 //
 // Who runs fn:
 //   - Callers on the same Group share one call; they all get the leader's error.
+//     The exception is a leader whose own ctx ended: the others then start over,
+//     and one of them becomes the leader.
 //   - Callers in other processes (or other Groups) wait until the leader's Redis
-//     lease is released, then return (false, nil). They do NOT learn whether the
+//     lease is released or passes to a new leader, then return (false, nil). They do NOT learn whether the
 //     leader succeeded; use Cache to share a value.
 //
-// The context passed to fn is canceled when ctx is canceled or when the lease
-// cannot be renewed. Do waits for fn to return even then, so fn must stop
+// The context passed to fn is canceled when ctx is canceled, when the lease
+// cannot be renewed or when it expires. Do waits for fn to return even then, so fn must stop
 // promptly. fn must not call Do with the same key: that deadlocks.
 func (g *Group) Do(ctx context.Context, key string, fn func(context.Context) error) (did bool, err error) {
 	if key == "" || fn == nil {
 		return false, errors.New("singleflight: key and callback are required")
 	}
-	if err := context.Cause(ctx); err != nil {
-		return false, err
-	}
-	g.mu.Lock()
-	if g.flights == nil {
-		g.flights = make(map[string]*flight)
-	}
-	if f, ok := g.flights[key]; ok {
+	var f *flight
+	for {
+		if err := context.Cause(ctx); err != nil {
+			return false, err
+		}
+		g.mu.Lock()
+		current, ok := g.flights[key]
+		if !ok {
+			f = &flight{done: make(chan struct{})}
+			g.flights[key] = f
+			g.mu.Unlock()
+			break
+		}
 		g.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return false, context.Cause(ctx)
-		case <-f.done:
-			return false, f.err
+		case <-current.done:
+			if !current.canceled {
+				return false, current.err
+			}
 		}
 	}
-	f := &flight{done: make(chan struct{})}
-	g.flights[key] = f
-	g.mu.Unlock()
 	completed := false
 	defer func() {
 		g.mu.Lock()
@@ -155,6 +164,7 @@ func (g *Group) Do(ctx context.Context, key string, fn func(context.Context) err
 			f.err = errors.New("singleflight: leader panicked")
 		} else {
 			f.err = err
+			f.canceled = err != nil && ctx.Err() != nil
 		}
 		delete(g.flights, key)
 		close(f.done)
@@ -166,14 +176,24 @@ func (g *Group) Do(ctx context.Context, key string, fn func(context.Context) err
 
 func (g *Group) doOrWait(ctx context.Context, key string, fn func(context.Context) error, lockTTL, waitTTL time.Duration) (doOrWait bool, err error) {
 	token := fmt.Sprint(uuid.NewV7())
+	// Measured before the lease is taken, so the local view of the lease never
+	// outlives the key in Redis.
+	acquiredAt := time.Now()
 	err = g.locker.Lock(ctx, key, token, lockTTL)
 	if errors.Is(err, lock.ErrLocked) {
-		waitErr := g.wait(ctx, key, waitTTL)
+		leader, err := g.leader(ctx, key)
+		if err != nil {
+			return false, err
+		}
+		if leader == "" {
+			return false, nil
+		}
+		waitErr := g.wait(ctx, key, leader, waitTTL)
 		if waitErr == nil {
 			return false, nil
 		}
 
-		ok, err := g.done(ctx, key)
+		ok, err := g.done(ctx, key, leader)
 		if ok {
 			return false, nil
 		}
@@ -190,13 +210,16 @@ func (g *Group) doOrWait(ctx context.Context, key string, fn func(context.Contex
 		return false, err
 	}
 
-	err = g.do(ctx, key, token, fn, lockTTL)
+	err = g.do(ctx, key, token, fn, acquiredAt, lockTTL)
 	return err == nil, err
 }
 
-func (g *Group) do(ctx context.Context, key string, token string, fn func(context.Context) error, lockTTL time.Duration) (err error) {
+func (g *Group) do(ctx context.Context, key string, token string, fn func(context.Context) error, acquiredAt time.Time, lockTTL time.Duration) (err error) {
 	work, cancel := context.WithCancelCause(context.WithValue(ctx, leaseContextKey{}, lease{key: key, token: token}))
 	defer cancel(nil)
+	// Cancel fn from a timer: go-redis ignores ctx while waiting for a reply,
+	// unless ContextTimeoutEnabled is set, so a renewal can outlast the lease.
+	expiry := time.AfterFunc(time.Until(acquiredAt.Add(lockTTL)), func() { cancel(lock.ErrExpired) })
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
@@ -210,10 +233,12 @@ func (g *Group) do(ctx context.Context, key string, token string, fn func(contex
 			case <-work.Done():
 				return
 			case <-ticker.C:
+				start := time.Now()
 				if e := g.locker.Extend(work, key, token, lockTTL); e != nil {
 					cancel(e)
 					return
 				}
+				expiry.Reset(time.Until(start.Add(lockTTL)))
 			}
 		}
 	}()
@@ -222,6 +247,7 @@ func (g *Group) do(ctx context.Context, key string, token string, fn func(contex
 		if !joined {
 			close(stop)
 			<-done
+			expiry.Stop()
 			joined = true
 		}
 	}
@@ -240,9 +266,9 @@ func (g *Group) do(ctx context.Context, key string, token string, fn func(contex
 	return err
 }
 
-// wait blocks until the lease at key is gone. It returns ErrTimeout when waitTTL
+// wait blocks until leader no longer holds the lease at key. It returns ErrTimeout when waitTTL
 // passes, or the cause of ctx when ctx ends first.
-func (g *Group) wait(ctx context.Context, key string, waitTTL time.Duration) (err error) {
+func (g *Group) wait(ctx context.Context, key, leader string, waitTTL time.Duration) (err error) {
 	wait, cancel := context.WithTimeout(ctx, waitTTL)
 	defer cancel()
 	defer func() {
@@ -266,7 +292,7 @@ func (g *Group) wait(ctx context.Context, key string, waitTTL time.Duration) (er
 	messages := sub.Channel()
 	ticker := time.NewTicker(g.cfg.PollInterval)
 	defer ticker.Stop()
-	check := func() (bool, error) { return g.done(wait, key) }
+	check := func() (bool, error) { return g.done(wait, key, leader) }
 	if ok, err := check(); ok || err != nil {
 		return err
 	}
@@ -294,13 +320,26 @@ func (g *Group) wait(ctx context.Context, key string, waitTTL time.Duration) (er
 	}
 }
 
-func (g *Group) done(ctx context.Context, key string) (bool, error) {
-	status, err := g.client.Exists(ctx, key).Result()
+// leader returns the token of the lease holder, or "" if the lease is free.
+func (g *Group) leader(ctx context.Context, key string) (string, error) {
+	token, err := g.client.Get(ctx, key).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", nil
+	}
+	if err != nil && ctx.Err() != nil {
+		return "", context.Cause(ctx)
+	}
+	return token, err
+}
+
+// done reports whether leader no longer holds the lease, even if another caller
+// has taken it since.
+func (g *Group) done(ctx context.Context, key, leader string) (bool, error) {
+	current, err := g.leader(ctx, key)
 	if err != nil {
 		return false, err
 	}
-
-	return status == 0, nil
+	return current != leader, nil
 }
 
 func (g *Group) unlock(ctx context.Context, key, token string) error {

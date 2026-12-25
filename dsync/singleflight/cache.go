@@ -80,7 +80,8 @@ func MustNewCache[T any](client *redis.Client, cfg CacheConfig) *Cache[T] {
 // remote waiters that read the value the leader stored, and a leader that found
 // the value already stored when it rechecked. On error, loaded is false.
 //
-// If the leader's getter fails, callers on the same Cache get its error, while
+// If the leader's getter fails, callers on the same Cache get its error (unless
+// the leader's own ctx ended, in which case another caller takes over), while
 // callers in other processes find no value and retry the fill, becoming the
 // leader themselves if the lease is free. They return redis.Nil only after
 // three leaders in other processes in a row finished without storing a value.
