@@ -66,11 +66,11 @@ func main() {
 	mux.HandleFunc("POST /users", users.Create)
 
 	h := chain.Handler(mux,
-		middleware.Recovery(logger),
 		func(next http.Handler) http.Handler {
 			return requestid.Handler(next, "X-Request-Id", uuid.NewString)
 		},
 		middleware.Logger(logger),
+		middleware.Recovery(logger),
 		func(next http.Handler) http.Handler {
 			return auth.BearerHandler(next, []byte(os.Getenv("JWT_SECRET")))
 		},

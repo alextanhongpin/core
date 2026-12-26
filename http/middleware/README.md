@@ -8,8 +8,8 @@ is a `func(http.Handler) http.Handler`, so they compose with
 logger := slog.Default()
 
 h := chain.Handler(mux,
+	middleware.Logger(logger), // outside Recovery, so that panics are logged as 500
 	middleware.Recovery(logger),
-	middleware.Logger(logger),
 	middleware.CORS(middleware.CORSConfig{
 		AllowedOrigins:   []string{"https://app.example.com"},
 		AllowCredentials: true,
