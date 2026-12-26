@@ -93,6 +93,19 @@ func HTTP(next http.Handler, t interface {
 	Do(context.Context, func(context.Context) error) error
 }) http.Handler
 
+// Priority load shedding, see below.
+type Priority int // Normal (zero value), Critical, Low; has String
+type ShedderConfig struct {
+	Limit       int // max concurrent calls, required
+	NormalLimit int // Normal is rejected from here (default 90% of Limit)
+	LowLimit    int // Low is rejected from here (default 50% of Limit)
+	OnReject    func(context.Context, Priority) // optional, for metrics
+}
+func NewShedder(cfg ShedderConfig) (*Shedder, error)
+func MustNewShedder(cfg ShedderConfig) *Shedder // panics on invalid cfg
+func (*Shedder) Do(ctx context.Context, p Priority, fn func(context.Context) error) error
+func ShedHTTP(next http.Handler, s *Shedder, classify func(*http.Request) Priority) http.Handler
+
 var ErrCapacityExceeded, ErrTimeout error
 ```
 
@@ -128,6 +141,47 @@ var ErrCapacityExceeded, ErrTimeout error
 - **Limitations.** Limits are per `Throttler` instance, not shared across
   processes. No reentrancy: calling `Do` from inside `fn` on a full throttler
   can deadlock or time out.
+
+## Shedding low-priority requests first
+
+`HTTP` treats all requests alike, so under overload a report can take the slot
+that a payment needed. A `Shedder` keeps part of the capacity free for what
+matters more:
+
+```go
+shedder := throttle.MustNewShedder(throttle.ShedderConfig{Limit: 100})
+
+handler := throttle.ShedHTTP(mux, shedder, func(r *http.Request) throttle.Priority {
+	switch {
+	case strings.HasPrefix(r.URL.Path, "/payments/"):
+		return throttle.Critical
+	case strings.HasPrefix(r.URL.Path, "/reports/"):
+		return throttle.Low
+	default:
+		return throttle.Normal
+	}
+})
+```
+
+With `Limit: 100`, `Low` requests are rejected while 50 or more requests of any
+priority are running, `Normal` ones from 90, and `Critical` ones from 100.
+Rejections are the same 503 as from `HTTP`. Outside HTTP, call
+`shedder.Do(ctx, priority, fn)`, which returns `ErrCapacityExceeded`.
+
+**Use it instead of `HTTP`** when one process serves requests of clearly
+different importance. **Stay with `HTTP`** when they matter equally, or when
+short bursts should wait: a `Shedder` has no queue and decides at once.
+
+- **Do not trust a client header by itself** to classify requests, or any client
+  can claim to be `Critical`. Use the route or an authenticated identity.
+- **Keep `Critical` rare.** Critical requests may fill every slot, and then
+  nothing else is served.
+- **Set `Limit` near the real capacity.** Too high, and the process is
+  overloaded before anything is shed. Too low, and `Low` requests are rejected
+  in normal operation; watch `OnReject`.
+- **Small limits.** `NewShedder` returns an error if a priority would get no
+  slot. The defaults need a `Limit` of at least 2.
+- As with `HTTP`, leave out long-lived requests and health checks.
 
 ## Testing
 
