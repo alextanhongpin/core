@@ -103,3 +103,49 @@ func TestWaitGroupDrainsInFlightRequests(t *testing.T) {
 		t.Fatal("WaitGroup did not return after SIGTERM")
 	}
 }
+
+func TestConfigShutdownTimeout(t *testing.T) {
+	// The handler only ends when its context is canceled, which happens once
+	// the grace period is over.
+	started := make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	})
+
+	addr := freeAddr(t)
+	done := make(chan error, 1)
+	go func() {
+		done <- server.Config{ShutdownTimeout: 200 * time.Millisecond}.ListenAndServe(addr, h)
+	}()
+	go func() {
+		for range 50 {
+			if resp, err := http.Get("http://" + addr); err == nil {
+				resp.Body.Close()
+				return
+			}
+			select {
+			case <-started:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}()
+
+	<-started
+	start := time.Now()
+	if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(start); took < 200*time.Millisecond {
+			t.Fatalf("shut down after %v, before the grace period ended", took)
+		}
+	case <-time.After(4 * time.Second): // Less than the default of 5s.
+		t.Fatal("ShutdownTimeout was not applied")
+	}
+}

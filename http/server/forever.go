@@ -60,6 +60,12 @@ import (
 // Note: This function uses low-level Unix system calls and file descriptor
 // manipulation, making it unsuitable for Windows environments.
 func ListenAndServeForever(port string, handler http.Handler) {
+	Config{}.ListenAndServeForever(port, handler)
+}
+
+// ListenAndServeForever is like the package-level ListenAndServeForever with
+// the timeouts of c.
+func (c Config) ListenAndServeForever(port string, handler http.Handler) {
 	var l net.Listener
 
 	// Try to obtain parent's listener and kill him.
@@ -76,23 +82,8 @@ func ListenAndServeForever(port string, handler http.Handler) {
 		}
 	}
 
-	// Instead of setting WriteTimeout, we use http.TimeoutHandler to specify the
-	// maximum amount of time for a handler to complete.
-	// NOTE: Don't use this if you are doing
-	// Server-Sent-Events, as this does not implement the
-	// Flusher interface.
-	//handler = http.TimeoutHandler(handler, handlerTimeout, "")
-
-	// Also limit the payload size to 1 MB.
-	//handler = http.MaxBytesHandler(handler, MB)
-
 	// Start the web server.
-	s := &http.Server{
-		ReadHeaderTimeout: readTimeout,
-		ReadTimeout:       readTimeout,
-		WriteTimeout:      writeTimeout,
-		Handler:           handler,
-	}
+	s := c.New(port, handler)
 
 	go func() {
 		if err := s.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -101,10 +92,10 @@ func ListenAndServeForever(port string, handler http.Handler) {
 	}()
 
 	// Start loop which is responsible for upgrade watching.
-	upgradeLoop(s)
+	c.upgradeLoop(s)
 }
 
-func upgradeLoop(s *http.Server) {
+func (c Config) upgradeLoop(s *http.Server) {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGQUIT, syscall.SIGUSR2, syscall.SIGTERM, os.Interrupt)
 	for t := range sig {
@@ -119,7 +110,7 @@ func upgradeLoop(s *http.Server) {
 				continue
 			}
 		case syscall.SIGQUIT, syscall.SIGTERM, os.Interrupt:
-			ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+			ctx, cancel := c.shutdownContext()
 			defer cancel()
 
 			if err := s.Shutdown(ctx); err != nil {

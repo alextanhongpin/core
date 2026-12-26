@@ -10,10 +10,12 @@ go get github.com/alextanhongpin/core/http
 | --- | --- |
 | [auth](./auth/) | Basic auth and JWT bearer middleware; JWT signing and verification. |
 | [chain](./chain/) | Compose middleware, first listed outermost. |
+| [clientip](./clientip/) | Client IP behind trusted proxies. |
 | [contextkey](./contextkey/) | Typed, collision-free context keys. |
 | [handler](./handler/) | `BaseHandler` for controllers: decode, respond, log errors. |
 | [health](./health/) | Liveness and readiness handlers with dependency checks. |
-| [middleware](./middleware/) | Request logging, panic recovery, CORS. |
+| [httpcache](./httpcache/) | ETags with 304 responses, and a cache for public GETs. |
+| [middleware](./middleware/) | Request logging, panic recovery, CORS, security headers. |
 | [pagination](./pagination/) | Cursor (keyset) and offset pagination helpers. |
 | [request](./request/) | Bounded JSON/form decoding and typed parameter values. |
 | [requestid](./requestid/) | Assign and propagate a validated request ID. |
@@ -34,10 +36,13 @@ Traffic control lives next to the primitives it uses:
 | Rate limit shared by all replicas (Redis) | [`dsync/ratelimit`](../dsync/ratelimit/) `NewMiddleware` |
 | Rate limit per process | [`sync/ratelimit`](../sync/ratelimit/) `HTTP` |
 | Limit concurrent requests | [`sync/throttle`](../sync/throttle/) `HTTP` |
+| Same, rejecting less important requests first | [`sync/throttle`](../sync/throttle/) `ShedHTTP` |
+| Run a retried POST once (`Idempotency-Key`, Redis) | [`dsync/idempotent`](../dsync/idempotent/) `NewMiddleware` |
+| Turn a route off on all replicas (Redis) | [`dsync/killswitch`](../dsync/killswitch/) `Middleware` |
 | Circuit breaker for outgoing calls | [`sync/circuitbreaker`](../sync/circuitbreaker/) `NewTransporter` |
 
-Order them: recovery, logging, per-process rate limit by IP, authentication,
-shared rate limit by user, concurrency limit, handler.
+See [Building reliable HTTP servers](./RELIABILITY.md) for how to choose, order
+and configure them.
 
 ## Example
 
@@ -61,11 +66,11 @@ func main() {
 	mux.HandleFunc("POST /users", users.Create)
 
 	h := chain.Handler(mux,
-		middleware.Recovery(logger),
 		func(next http.Handler) http.Handler {
 			return requestid.Handler(next, "X-Request-Id", uuid.NewString)
 		},
 		middleware.Logger(logger),
+		middleware.Recovery(logger),
 		func(next http.Handler) http.Handler {
 			return auth.BearerHandler(next, []byte(os.Getenv("JWT_SECRET")))
 		},

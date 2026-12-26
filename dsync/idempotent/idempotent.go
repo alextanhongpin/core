@@ -223,14 +223,23 @@ func (i *Idempotent) Handler[K, V any](fn Task[K, V], cfg HandlerConfig) (Handle
 		return nil, err
 	}
 	return idempotentHandlerFunc[K, V](func(ctx context.Context, key string, req K) (V, bool, error) {
-		var zero V
-		if key == "" {
-			return zero, false, ErrEmptyKey
-		}
-		if err := ctx.Err(); err != nil {
-			return zero, false, context.Cause(ctx)
-		}
+		return i.do(ctx, key, req, fn, cfg, true)
+	}), nil
+}
 
+// do implements [Handler]. cfg must be valid. With wait, callers for the same
+// key in this process queue up; without it they get [ErrRequestInFlight] while
+// fn runs, like callers in other processes.
+func (i *Idempotent) do[K, V any](ctx context.Context, key string, req K, fn Task[K, V], cfg HandlerConfig, wait bool) (V, bool, error) {
+	var zero V
+	if key == "" {
+		return zero, false, ErrEmptyKey
+	}
+	if err := ctx.Err(); err != nil {
+		return zero, false, context.Cause(ctx)
+	}
+
+	if wait {
 		// Serialize same-key callers within this process, so they wait for
 		// the result instead of receiving ErrRequestInFlight.
 		p := i.getMutex(key)
@@ -243,34 +252,34 @@ func (i *Idempotent) Handler[K, V any](fn Task[K, V], cfg HandlerConfig) (Handle
 		if ctx.Err() != nil {
 			return zero, false, context.Cause(ctx)
 		}
+	}
 
-		inflight, err := json.Marshal(&data[K, V]{Token: uuid.NewV7(), Request: req})
+	inflight, err := json.Marshal(&data[K, V]{Token: uuid.NewV7(), Request: req})
+	if err != nil {
+		return zero, false, fmt.Errorf("marshaling in-flight entry: %w", err)
+	}
+	// Measured before the entry is written, so the local view of the lease
+	// never outlives the entry in Redis.
+	acquiredAt := time.Now()
+	raw, loaded, err := i.client.LoadOrStore(ctx, key, string(inflight), cfg.LockTTL)
+	if err != nil {
+		return zero, false, fmt.Errorf("loading or storing: %w", err)
+	}
+
+	// Finding our own entry means the client resent the command after losing
+	// the first reply: the key is ours.
+	if loaded && raw != string(inflight) {
+		// Key already exists: replay the stored result.
+		res, err := parse[K, V](req, raw)
 		if err != nil {
-			return zero, false, fmt.Errorf("marshaling in-flight entry: %w", err)
+			return zero, false, err
 		}
-		// Measured before the entry is written, so the local view of the lease
-		// never outlives the entry in Redis.
-		acquiredAt := time.Now()
-		raw, loaded, err := i.client.LoadOrStore(ctx, key, string(inflight), cfg.LockTTL)
-		if err != nil {
-			return zero, false, fmt.Errorf("loading or storing: %w", err)
-		}
+		return res, true, nil
+	}
 
-		// Finding our own entry means the client resent the command after losing
-		// the first reply: the key is ours.
-		if loaded && raw != string(inflight) {
-			// Key already exists: replay the stored result.
-			res, err := parse[K, V](req, raw)
-			if err != nil {
-				return zero, false, err
-			}
-			return res, true, nil
-		}
-
-		// Key was freshly stored: run the function while holding the lease.
-		res, err := i.runInLock(ctx, key, string(inflight), fn, req, acquiredAt, cfg.LockTTL, cfg.KeepTTL)
-		return res, false, err
-	}), nil
+	// Key was freshly stored: run the function while holding the lease.
+	res, err := i.runInLock(ctx, key, string(inflight), fn, req, acquiredAt, cfg.LockTTL, cfg.KeepTTL)
+	return res, false, err
 }
 
 func (i *Idempotent) getMutex(key string) *permit {

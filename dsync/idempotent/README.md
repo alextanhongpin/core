@@ -4,7 +4,7 @@ Run a function **once per idempotency key** and replay its stored response to ev
 
 Use it when the same request can arrive more than once and running it twice would be harmful:
 
-- HTTP APIs that accept an `Idempotency-Key` header (payments, orders, sign-ups).
+- HTTP APIs that accept an `Idempotency-Key` header (payments, orders, sign-ups). See [HTTP middleware](#http-middleware).
 - Queue consumers that may receive the same message twice.
 
 Don't use it for:
@@ -125,6 +125,10 @@ type Handler[K, V any] interface {
 	Do(ctx context.Context, key string, req K) (res V, shared bool, err error)
 }
 
+// net/http middleware for the Idempotency-Key header.
+func NewMiddleware(cfg MiddlewareConfig) (func(http.Handler) http.Handler, error)
+func MustNewMiddleware(cfg MiddlewareConfig) func(http.Handler) http.Handler
+
 // Config helpers (the constructors already apply both).
 func DefaultConfig() HandlerConfig
 func (HandlerConfig) WithDefaults() HandlerConfig
@@ -190,6 +194,67 @@ Details:
 - **Comparing requests.** The incoming request is encoded with `encoding/json`, and the bytes are compared with the stored request bytes.
 - **Caller cancellation.** If the caller's context is canceled while `fn` is still running, the lease is still renewed until `fn` returns. If `fn` then succeeds, its result is stored and returned, so a retry does not repeat the side effect. If `fn` returns an error, the key is deleted.
 - **Keys.** Keys are used exactly as given (no prefix is added), so namespace them yourself, e.g. `"<tenant>:<operation>:<client key>"`.
+
+## HTTP middleware
+
+`NewMiddleware` does all of this for `net/http` handlers, using the `Idempotency-Key` header:
+
+```go
+idempotency, err := idempotent.NewMiddleware(idempotent.MiddlewareConfig{
+	Idempotent: idem,
+	// Required. Return the authenticated user or tenant, never client input.
+	Scope: func(r *http.Request) (string, error) {
+		return userIDFromContext(r.Context()) // set by your authentication middleware
+	},
+	OnError: func(r *http.Request, err error) { slog.ErrorContext(r.Context(), "idempotency", "err", err) },
+})
+if err != nil {
+	log.Fatal(err)
+}
+mux.Handle("POST /charges", authenticate(idempotency(chargeHandler)))
+```
+
+Apply it once per route, inside authentication. Rate limiting and throttling go outside it.
+
+| Situation | Response |
+|-----------|----------|
+| First request with a key | Runs the handler, stores the response, then sends it. |
+| Same request again | The stored status, body and headers, plus `Idempotent-Replayed: true`. |
+| Same key, first request still running | `409` with `Retry-After`, also within one process. This is checked before the next row. |
+| Same key, different method, path, query or body | `422`. Another method or path does not even share the key: it runs as a new request. |
+| Key missing (unless `AllowMissingKey`), empty, repeated or over 255 bytes | `400` |
+| Body over `MaxBodyBytes` | `413` |
+| `Scope` returns an error or `""` | `500` |
+| Redis fails before the handler runs | `503`; the handler does not run. A retry may get `409` until `LockTTL` has passed. |
+| The handler writes no response before its context ends | `503`; nothing is stored, so a retry runs the handler again. |
+| Same request again, but its response was over `MaxResponseBytes` | `410`; the handler does not run again. |
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `Idempotent`, `Scope` | required | Keys are separated by scope, method and path. Add the service name, host or stripped path prefix to the scope if those differ too, e.g. when services share one Redis. |
+| `AllowMissingKey` | `false` | Run requests without the header unprotected, instead of `400`. |
+| `Methods` | `POST`, `PATCH` | Other methods pass through. |
+| `LockTTL`, `KeepTTL` | `10s`, `24h` | See [Configuration](#configuration). |
+| `MaxBodyBytes`, `MaxResponseBytes` | 1 MiB | The request limit rejects. The response limit only affects what is stored. |
+| `OnError` | none | Called for `Scope` and Redis failures, `ErrResponseNotStored` and `ErrResponseTooLarge`. |
+
+- **Which responses are stored.** All except `5xx`, `401`, `403`, `408`, `409`, `423`, `425` and `429`; after those, a retry runs the handler again. Other `4xx` are final: a declined card (`402`) or invalid request needs a new key.
+- **Which headers are replayed.** Only `Cache-Control`, `Content-Disposition`, `Content-Encoding`, `Content-Language`, `Content-Location`, `Content-Type`, `ETag`, `Last-Modified`, `Link` and `Location`. Never `Set-Cookie`. Put anything else that a retry needs in the body.
+- **What is in Redis.** Hashes of the key and request, and the response body in plain form.
+- **Client disconnects.** The handler's context is not canceled, so a payment is not cut off halfway and its outcome is stored for the retry. The request context's deadline still applies, and the context is canceled if the lease is lost.
+- **No streaming.** Requests and responses are buffered. `http.Flusher`, `http.Hijacker` and `http.ResponseController` do not work.
+- **Redis timeouts** come from your Redis client. If Redis fails while the handler runs, the response is delayed by about 5 seconds of retries (plus the client's own timeouts).
+
+### When the handler can still run twice
+
+The middleware makes duplicates rare, not impossible. A retry runs the handler again if the first run had side effects and then:
+
+- answered with a status that is not stored, or panicked;
+- wrote no response before its deadline passed or the lease was lost;
+- finished, but the response could not be stored (`ErrResponseNotStored`). The client still gets the real response. A retry gets `409` until `LockTTL` has passed and then runs the handler, or runs it at once if the key was lost;
+- was cut off by a crash. A retry can run after `LockTTL`.
+
+It also runs again after `KeepTTL`, or if Redis loses the key. If Redis is unreachable for longer than `LockTTL` while the handler runs, a retry can even overlap with it if the handler ignores its context. So pass the key on to your payment provider, or protect the write with a unique constraint.
 
 ## Configuration
 
