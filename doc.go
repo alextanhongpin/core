@@ -40,6 +40,7 @@
 //   - https://pkg.go.dev/github.com/alextanhongpin/core/dsync/channel
 //   - https://pkg.go.dev/github.com/alextanhongpin/core/dsync/circuitbreaker
 //   - https://pkg.go.dev/github.com/alextanhongpin/core/dsync/idempotent
+//   - https://pkg.go.dev/github.com/alextanhongpin/core/dsync/killswitch
 //   - https://pkg.go.dev/github.com/alextanhongpin/core/dsync/lock
 //   - https://pkg.go.dev/github.com/alextanhongpin/core/dsync/ratelimit
 //   - https://pkg.go.dev/github.com/alextanhongpin/core/dsync/singleflight

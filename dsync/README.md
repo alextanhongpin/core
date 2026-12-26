@@ -16,6 +16,7 @@ go get github.com/alextanhongpin/core/dsync/ratelimit
 | --- | --- |
 | Share an API quota or request limit across all replicas | [ratelimit](ratelimit/) |
 | Stop calling a failing dependency from every replica at once | [circuitbreaker](circuitbreaker/) |
+| Turn a feature or route off on every replica during an incident | [killswitch](killswitch/) |
 | Make sure only one replica runs a job / touches a key at a time | [lock](lock/) |
 | Return the same result when a client retries a request (idempotency keys) | [idempotent](idempotent/) |
 | Store typed values in Redis or on disk behind one interface | [cache](cache/) |
@@ -73,6 +74,7 @@ if err != nil {
   | circuitbreaker | 7.4 | Redis Functions + hash field expiry |
   | ratelimit | 7.0 | Redis Functions |
   | channel | 5.0 | Streams |
+  | killswitch | any supported by go-redis | Plain hash commands |
 - **Locks are leases, not fencing tokens.** If a process pauses longer than the
   lease TTL, or Redis fails over, two processes can briefly both believe they
   hold a lock. Nothing here gives exactly-once side effects; make protected
