@@ -26,6 +26,9 @@
 //   - the function returned an error: nothing is stored, so a retry runs it
 //     again.
 //
+// For net/http handlers, [NewMiddleware] does this with the Idempotency-Key
+// header.
+//
 // Requests and responses are stored as JSON, so both types must round-trip
 // through encoding/json. This is not an exactly-once guarantee: if a lease
 // expires, Redis loses data, or KeepTTL passes, the function can run again.
