@@ -1,7 +1,7 @@
 # middleware
 
-Request logging, panic recovery, and CORS middleware. Each constructor
-returns a `func(http.Handler) http.Handler`, so they compose with
+Request logging, panic recovery, CORS and security headers middleware. Each
+is a `func(http.Handler) http.Handler`, so they compose with
 [`chain`](../chain/).
 
 ```go
@@ -29,5 +29,36 @@ h := chain.Handler(mux,
   `Access-Control-Request-Method`) are answered with 204; other requests,
   including plain `OPTIONS`, reach the handler.
 
-For rate limiting and concurrency limits, see the table in the
-[module README](../).
+## Security headers
+
+```go
+secure, err := middleware.NewSecurityHeaders(middleware.SecurityHeadersConfig{
+	FrameOptions:          "DENY",
+	ContentSecurityPolicy: "default-src 'self'",
+})
+```
+
+Put it first in the chain, so that errors from other middleware carry the
+headers too.
+
+| Header | Default | Turn off |
+|---|---|---|
+| `Strict-Transport-Security` | `max-age=15552000` (180 days) | `HSTSMaxAge: -1` |
+| `X-Content-Type-Options` | `nosniff` | `DisableNosniff: true` |
+| `X-Frame-Options` | `SAMEORIGIN` | `FrameOptions: middleware.HeaderOff` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | `ReferrerPolicy: middleware.HeaderOff` |
+| `Content-Security-Policy` | not sent | |
+| `Permissions-Policy` | not sent | |
+
+- Browsers remember HSTS for the whole max-age, even after you turn it off.
+  Start with a short `HSTSMaxAge` if you are not sure that HTTPS will stay.
+- `HSTSIncludeSubdomains` makes HTTP-only subdomains unreachable, and
+  `HSTSPreload` takes months to undo. Both are off by default.
+- A handler can replace a header with `w.Header().Set` or remove it with `Del`.
+  `httputil.ReverseProxy` adds the backend's headers instead of replacing, so
+  remove duplicates in its `ModifyResponse`.
+
+## See also
+
+For the client IP behind proxies, see [`clientip`](../clientip/). For rate
+limiting and concurrency limits, see the table in the [module README](../).
