@@ -29,5 +29,5 @@ h := chain.Handler(mux,
   `Access-Control-Request-Method`) are answered with 204; other requests,
   including plain `OPTIONS`, reach the handler.
 
-For rate limiting use
-[`sync/ratelimit`](../../sync/ratelimit/)'s `HTTP` middleware.
+For rate limiting and concurrency limits, see the table in the
+[module README](../).

@@ -81,30 +81,60 @@ Expected output: requests 1 to 3 are allowed (burst of `Burst+1`), with `2`, `1`
 
 ### HTTP middleware
 
+`NewMiddleware` returns a `func(http.Handler) http.Handler`, so it composes with [`http/chain`](../../http/chain/). Put it after authentication and key it on the authenticated user or API key.
+
 ```go
-// RateLimit answers 429 Too Many Requests with a Retry-After header.
-func RateLimit(limiter ratelimit.RateLimiter, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		res, err := limiter.Limit(r.Context(), "rl:api:"+r.Header.Get("X-API-Key"))
-		if err != nil {
-			// Redis is unavailable. This fails closed; you may prefer to fail open.
-			http.Error(w, "rate limiter unavailable", http.StatusServiceUnavailable)
-			return
+// Used only while Redis is unavailable: about the shared limit / replicas.
+local := localratelimit.MustNewGCRA(localratelimit.Config{Limit: 25, Period: time.Minute, Burst: 4})
+
+limit, err := ratelimit.NewMiddleware(ratelimit.MiddlewareConfig{
+	Limiter: limiter,
+	KeyFunc: func(r *http.Request) (string, error) {
+		user, ok := userFromContext(r.Context())
+		if !ok {
+			return "", errors.New("no user")
 		}
-		w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(res.Remaining))
-		if !res.Allow {
-			// Retry-After takes whole seconds. Round up so clients don't retry early.
-			secs := int(math.Ceil(res.RetryAfter.Seconds()))
-			w.Header().Set("Retry-After", strconv.Itoa(secs))
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+		return "rl:api:" + user.ID, nil
+	},
+	OnFailure: ratelimit.FailLocal,
+	Fallback: func(key string) (bool, time.Duration) {
+		res := local.Limit(key)
+		return res.Allow, res.RetryAfter
+	},
+	DryRun: true, // first roll out without rejecting anything
+	Observe: func(ctx context.Context, d ratelimit.Decision) {
+		requests.WithLabelValues(strconv.FormatBool(d.Allow), strconv.FormatBool(d.Fallback)).Inc()
+	},
+})
+if err != nil {
+	log.Fatal(err)
 }
+http.ListenAndServe(":8080", limit(mux))
 ```
 
-The package does no rounding: `RetryAfter` is a `time.Duration` in whole milliseconds (for example `199ms`). Converting it to seconds is up to you; rounding up, as above, turns `199ms` into `Retry-After: 1`. A runnable version is `Example_httpMiddleware` in `example_test.go`.
+`localratelimit` is [`sync/ratelimit`](../../sync/ratelimit/). It keeps every key it has seen, so call its `Clear` method periodically.
+
+| Situation | Response |
+|---|---|
+| Allowed | Handler runs, with `X-RateLimit-Remaining` |
+| Denied | 429 with `Retry-After` in whole seconds, rounded up |
+| Redis failed, timed out or was not set up | `OnFailure` decides, see below |
+| `KeyFunc` returned an error or an empty key | 500, so a missing key can't bypass the limit |
+| Any of these with `DryRun` | Handler runs, no headers. Quota is still consumed |
+
+You must choose `OnFailure`:
+
+| Policy | While Redis is down | Use for |
+|---|---|---|
+| `FailLocal` | `Fallback` decides per process; denials are 429 | General API limits, logins |
+| `FailOpen` | Everything is allowed | Limits that are only a courtesy |
+| `FailClosed` | Everything is rejected with 503 | Paid or costly operations |
+
+- **Timeout.** Each check is limited to `Timeout` (default 50ms). Set `ContextTimeoutEnabled: true` in `redis.Options`: without it go-redis ignores the deadline while waiting for a reply and uses `ReadTimeout` (3s by default).
+- **Cooldown.** After 5 consecutive failures, Redis is skipped for `Cooldown` (default 1s), then one request tries it again. `Decision.Err` is `ErrCoolingDown` for skipped checks.
+- **Limiting by IP.** Behind a proxy, `r.RemoteAddr` is the proxy. Only trust `X-Forwarded-For` entries that your own proxy added; clients can send the rest.
+
+A runnable version is `ExampleNewMiddleware` in `example_test.go`.
 
 ## API
 
@@ -141,7 +171,10 @@ func DefaultConfig() Config                // Config{Limit: 100, Period: time.Mi
 func (c Config) WithDefaults() Config      // zero Limit/Period replaced by the defaults
 func (c Config) Validate() error           // does not apply defaults
 
-var ErrNegative, ErrEmptyKey, ErrNotSetup error
+func NewMiddleware(cfg MiddlewareConfig) (func(http.Handler) http.Handler, error)
+func MustNewMiddleware(cfg MiddlewareConfig) func(http.Handler) http.Handler // panics on error
+
+var ErrNegative, ErrEmptyKey, ErrNotSetup, ErrCoolingDown error
 ```
 
 `LimitN(ctx, key, 0)` inspects the current state without consuming anything. `Allow`/`AllowN` return `Result.Allow`. All `Result` durations have millisecond precision.
