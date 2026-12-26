@@ -16,9 +16,10 @@
 //	server.ListenAndServe(":8080", myHandler)
 //
 //	// Multiple servers with custom configuration
-//	server1 := server.New(":8080", apiHandler)
+//	cfg := server.Config{WriteTimeout: 30 * time.Second}
+//	server1 := cfg.New(":8080", apiHandler)
 //	server2 := server.New(":8081", adminHandler)
-//	server.WaitGroup(server1, server2)
+//	cfg.WaitGroup(server1, server2)
 //
 // The servers will automatically handle SIGINT (Ctrl+C) and SIGTERM signals
 // for graceful shutdown, allowing in-flight requests to complete before
@@ -35,23 +36,10 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
-	"time"
 )
 
-const (
-	// MB represents 1 megabyte in bytes
-	MB = 1 << 20 // 1 MB
-	// writeTimeout is the maximum duration for writing the response
-	writeTimeout = 5 * time.Second
-	// readTimeout is the maximum duration for reading the request
-	readTimeout = 5 * time.Second
-	// readHeaderTimeout is the maximum duration for reading request headers
-	readHeaderTimeout = 5 * time.Second
-	// shutdownTimeout is the maximum time to wait for graceful shutdown
-	shutdownTimeout = 5 * time.Second
-	// handlerTimeout is the maximum duration for a handler to complete
-	handlerTimeout = 5 * time.Second
-)
+// MB represents 1 megabyte in bytes
+const MB = 1 << 20
 
 // ListenAndServe runs New(port, handler) with WaitGroup: it blocks until
 // SIGINT/SIGTERM or a listen failure, then shuts down gracefully. It returns
@@ -63,7 +51,7 @@ const (
 //		log.Fatal(err)
 //	}
 func ListenAndServe(port string, handler http.Handler) error {
-	return WaitGroup(New(port, handler))
+	return Config{}.ListenAndServe(port, handler)
 }
 
 // New creates a new HTTP server with production-ready default settings.
@@ -88,28 +76,17 @@ func ListenAndServe(port string, handler http.Handler) error {
 //	server := server.New(":8080", myHandler)
 //	log.Fatal(server.ListenAndServe())
 //
-// Note: The commented-out middleware (TimeoutHandler, MaxBytesHandler) can be
-// uncommented if needed, but may interfere with streaming responses or SSE.
+// Use Config to change the timeouts. To limit handler time or body size, wrap
+// handler with http.TimeoutHandler (not for streaming) or http.MaxBytesHandler.
 func New(port string, handler http.Handler) *http.Server {
-	// Instead of setting WriteTimeout, we use http.TimeoutHandler to specify the
-	// maximum amount of time for a handler to complete.
-	//handler = http.TimeoutHandler(handler, handlerTimeout, "")
-
-	// Also limit the payload size to 1 MB.
-	//handler = http.MaxBytesHandler(handler, MaxBytesSize)
-	return &http.Server{
-		Addr:              port,
-		ReadHeaderTimeout: readHeaderTimeout,
-		ReadTimeout:       readTimeout,
-		WriteTimeout:      writeTimeout,
-		Handler:           handler,
-	}
+	return Config{}.New(port, handler)
 }
 
 // WaitGroup runs servers concurrently until SIGINT or SIGTERM is received, or
 // until any server fails to listen, and then shuts all of them down,
-// allowing in-flight requests up to 5 seconds to finish. It returns the
-// listen errors, joined (nil after a clean signal-driven shutdown).
+// allowing in-flight requests up to 5 seconds to finish (use Config.WaitGroup
+// to change that). It returns the listen errors, joined (nil after a clean
+// signal-driven shutdown).
 //
 // Unless a server already sets BaseContext, request contexts are derived from
 // a context that is canceled only after the shutdown grace period, so
@@ -122,6 +99,13 @@ func New(port string, handler http.Handler) *http.Server {
 //		server.New(":9090", metricsHandler),
 //	)
 func WaitGroup(servers ...*http.Server) error {
+	return Config{}.WaitGroup(servers...)
+}
+
+// WaitGroup is like the package-level WaitGroup, but in-flight requests get
+// c.ShutdownTimeout to finish. The other fields of c are not applied to
+// servers; create them with c.New for that.
+func (c Config) WaitGroup(servers ...*http.Server) error {
 	// SIGINT: Ctrl+C (os.Interrupt is the portable name).
 	// SIGTERM: sent by Kubernetes and most process managers on shutdown.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -166,7 +150,7 @@ func WaitGroup(servers ...*http.Server) error {
 	// Restore default signal behaviour: a second Ctrl+C kills the process.
 	stop()
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdownCtx, cancel := c.shutdownContext()
 	defer cancel()
 
 	var shutdown sync.WaitGroup

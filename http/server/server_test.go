@@ -70,3 +70,21 @@ func TestListenAndServe_Exists(t *testing.T) {
 		t.Error("Expected server to be created for ListenAndServe")
 	}
 }
+
+func TestConfigNew(t *testing.T) {
+	srv := server.Config{
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: -1,
+		IdleTimeout:  time.Minute,
+	}.New(":0", http.NotFoundHandler())
+
+	if srv.ReadTimeout != 30*time.Second || srv.IdleTimeout != time.Minute {
+		t.Errorf("read = %v, idle = %v: not applied", srv.ReadTimeout, srv.IdleTimeout)
+	}
+	if srv.WriteTimeout >= 0 {
+		t.Errorf("write = %v, want disabled", srv.WriteTimeout)
+	}
+	if srv.ReadHeaderTimeout != 5*time.Second {
+		t.Errorf("read header = %v, want the default", srv.ReadHeaderTimeout)
+	}
+}
