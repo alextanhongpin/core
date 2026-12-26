@@ -3,10 +3,8 @@ package ratelimit_test
 import (
 	"context"
 	"fmt"
-	"math"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"time"
 
 	"github.com/alextanhongpin/core/dsync/ratelimit"
@@ -77,30 +75,7 @@ func ExampleNewGCRA() {
 	// request 4 allowed: false, remaining: 0
 }
 
-// RateLimit is an HTTP middleware that limits each API key and answers
-// 429 Too Many Requests with a Retry-After header when the quota is used up.
-func RateLimit(limiter ratelimit.RateLimiter, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key := "ratelimit:api:" + r.Header.Get("X-API-Key")
-		res, err := limiter.Limit(r.Context(), key)
-		if err != nil {
-			// Redis is unavailable. Here we fail closed; you may prefer to
-			// let the request through instead.
-			http.Error(w, "rate limiter unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(res.Remaining))
-		if !res.Allow {
-			// Retry-After is in whole seconds; round up so clients don't retry too early.
-			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(res.RetryAfter.Seconds()))))
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func Example_httpMiddleware() {
+func ExampleNewMiddleware() {
 	client := newExampleClient("ratelimit:api:secret")
 	defer client.Close()
 
@@ -108,7 +83,14 @@ func Example_httpMiddleware() {
 	hello := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "hello")
 	})
-	handler := RateLimit(limiter, hello)
+	handler := ratelimit.MustNewMiddleware(ratelimit.MiddlewareConfig{
+		Limiter: limiter,
+		KeyFunc: func(r *http.Request) (string, error) {
+			return "ratelimit:api:" + r.Header.Get("X-API-Key"), nil
+		},
+		OnFailure: ratelimit.FailClosed,
+		Timeout:   time.Second,
+	})(hello)
 
 	for range 3 {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)

@@ -89,6 +89,10 @@ func Func[K, V any](fn func(ctx context.Context, req K) (V, error), t interface 
 	Do(context.Context, func(context.Context) error) error
 }) func(ctx context.Context, req K) (V, error)
 
+func HTTP(next http.Handler, t interface {
+	Do(context.Context, func(context.Context) error) error
+}) http.Handler
+
 var ErrCapacityExceeded, ErrTimeout error
 ```
 
@@ -113,6 +117,9 @@ var ErrCapacityExceeded, ErrTimeout error
 - **`Func`.** Put retry outside the throttle, so each attempt takes its own
   permit. With the throttle outside retry, one permit is held through all
   attempts and backoff.
+- **`HTTP`.** Requests that are not admitted get 503 with `Retry-After: 1`. A
+  request holds its slot until the handler returns, so leave out WebSockets,
+  server-sent events and health checks.
 - **Sizing.** Set `Limit` to what the protected resource can handle at once.
   Keep the time to work through the queue, `(Limit + BacklogLimit) / throughput`,
   below your clients' timeout. Otherwise, after an overload, the queue holds

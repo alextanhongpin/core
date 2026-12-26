@@ -25,9 +25,19 @@ go get github.com/alextanhongpin/core/http
 Use the standard library where it already covers a need: Go 1.22+
 `http.ServeMux` patterns (`"POST /users/{id}"`, `r.PathValue`) for routing,
 `http.MaxBytesHandler` for body limits, and `http.TimeoutHandler` for handler
-deadlines. Rate limiting and circuit breaking live in
-[`sync/ratelimit`](../sync/ratelimit/) (`ratelimit.HTTP`) and
-[`sync/circuitbreaker`](../sync/circuitbreaker/) (`NewTransporter`).
+deadlines.
+
+Traffic control lives next to the primitives it uses:
+
+| Need | Use |
+| --- | --- |
+| Rate limit shared by all replicas (Redis) | [`dsync/ratelimit`](../dsync/ratelimit/) `NewMiddleware` |
+| Rate limit per process | [`sync/ratelimit`](../sync/ratelimit/) `HTTP` |
+| Limit concurrent requests | [`sync/throttle`](../sync/throttle/) `HTTP` |
+| Circuit breaker for outgoing calls | [`sync/circuitbreaker`](../sync/circuitbreaker/) `NewTransporter` |
+
+Order them: recovery, logging, per-process rate limit by IP, authentication,
+shared rate limit by user, concurrency limit, handler.
 
 ## Example
 
