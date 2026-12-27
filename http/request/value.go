@@ -540,8 +540,12 @@ func (v Value) Time(layout string) (time.Time, error) {
 	return time.Parse(layout, v.String())
 }
 
-// TimeOr parses the value as time or returns a default value
+// TimeOr returns the parsed time, or defaultTime if the value is empty or
+// invalid.
 func (v Value) TimeOr(layout string, defaultTime time.Time) time.Time {
+	if v.IsEmpty() {
+		return defaultTime
+	}
 	t, err := v.Time(layout)
 	if err != nil {
 		return defaultTime

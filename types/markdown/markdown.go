@@ -107,7 +107,23 @@ func (l *Loader) read() (map[string]any, io.Reader, error) {
 	return ParseFrontmatter[map[string]any](bytes.NewReader(b))
 }
 
+// save generates the whole file in memory first, so that a failure in
+// Content.WriteTo leaves the existing file alone.
 func (l *Loader) save() error {
+	meta := maps.Clone(l.meta)
+	if meta == nil {
+		meta = make(map[string]any)
+	}
+	meta["created_at"] = time.Now().UTC().Format(time.RFC3339Nano)
+
+	var buf bytes.Buffer
+	if err := WriteFrontmatter(&buf, meta); err != nil {
+		return err
+	}
+	if _, err := l.content.WriteTo(&buf); err != nil {
+		return err
+	}
+
 	if err := os.MkdirAll(filepath.Dir(l.path), 0o755); err != nil {
 		return err
 	}
@@ -115,20 +131,13 @@ func (l *Loader) save() error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-
-	meta := maps.Clone(l.meta)
-	if meta == nil {
-		meta = make(map[string]any)
+	_, err = f.Write(buf.Bytes())
+	if err = errors.Join(err, f.Close()); err != nil {
+		// Without the file, the next Load generates it again. A partial one
+		// would be used until it expires.
+		return errors.Join(err, os.Remove(l.path))
 	}
-	meta["created_at"] = time.Now().UTC().Format(time.RFC3339Nano)
-	if err := WriteFrontmatter(f, meta); err != nil {
-		return err
-	}
-	if _, err := l.content.WriteTo(f); err != nil {
-		return err
-	}
-	return f.Close()
+	return nil
 }
 
 // expired reports whether meta's created_at is older than the TTL. A file

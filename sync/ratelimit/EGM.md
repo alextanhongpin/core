@@ -25,7 +25,7 @@ For installation and examples, see the [README](./README.md).
 
 ## Side Effects
 - An allowed request updates in-memory state under a mutex. `LimitN(key, 0)` does not create a key. [fixed_window.go:FixedWindow.LimitN] [gcra.go:GCRA.LimitN]
-- `HTTP` sets `X-RateLimit-*` headers on allowed requests. If `KeyFn` fails, it answers 500 with the error text, so keep secrets out of that error. [func.go:HTTP]
+- `HTTP` sets `X-RateLimit-*` headers on allowed requests. If `KeyFn` fails, it logs the error with `slog` and answers 500 without its text. [func.go:HTTP]
 
 ## Verification
 - Run from this directory: `go test ./...`

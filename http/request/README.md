@@ -36,7 +36,8 @@ func getUser(w http.ResponseWriter, r *http.Request) {
   `v` keeps its zero value. `v.Bind(r)` and `v.Validate()` run after
   decoding when implemented, also for an empty body. Decoding errors are
   `*BodyError` (with the raw body) wrapping `ErrInvalidJSON`, `ErrBodyTooLarge`
-  or the JSON error. The body is restored for later readers.
+  or the JSON error. Its `StatusCode()` is 413 for a body that is too large and
+  otherwise 400; `response.ErrorJSON` uses it. The body is restored for later readers.
 - `Parse[T](r, opts...)` is `DecodeJSON` into a new `T`.
 - `DecodeForm` / `DecodeQuery` bind `form` (or `json`) tagged fields of a
   struct pointer from form or query values, then call `Validate`. Numbers are

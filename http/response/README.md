@@ -36,6 +36,9 @@ response.ErrorJSON(w, err)
   (validation errors from `github.com/alextanhongpin/errors`) → 400
   `VALIDATION_ERROR` with the field errors;
 - `*cause.Error` → `codes.HTTP(code)` with the error's name and message;
+- `*request.BodyError` (from `request.DecodeJSON` and `DecodeForm`) → 413
+  `REQUEST_BODY_TOO_LARGE`, or 400 `EMPTY_REQUEST_BODY` or
+  `INVALID_REQUEST_BODY`;
 - anything else → 500 `INTERNAL_SERVER_ERROR` with a generic message; the
   original error is never exposed.
 

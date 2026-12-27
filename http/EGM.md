@@ -7,7 +7,7 @@ Most packages are independent. The imports between them are:
 
 - `auth`, `clientip` and `requestid` use `contextkey`.
 - `handler` uses `request`, `requestid` and `response`.
-- `webhook` uses `request`.
+- `response` and `webhook` use `request`.
 
 For usage examples, see [README.md](./README.md). For middleware order, timeouts and shutdown, see [RELIABILITY.md](./RELIABILITY.md).
 

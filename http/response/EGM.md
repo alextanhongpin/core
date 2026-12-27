@@ -1,7 +1,7 @@
 # response
 
 ## Overview
-Writes consistent API responses and maps errors to HTTP statuses. Used by [handler](../handler/EGM.md).
+Writes consistent API responses and maps errors to HTTP statuses. Uses [request](../request/EGM.md) to recognize body errors. Used by [handler](../handler/EGM.md).
 
 Usage examples: [README.md](./README.md).
 
@@ -17,6 +17,7 @@ Usage examples: [README.md](./README.md).
 ## Invariants
 - `JSON` encodes before it writes, so an encoding error gives a clean 500 instead of a partial body. [encoder.go:JSON]
 - Validation errors (any error with a `Map()` method of a supported type) give 400, and `*cause.Error` gives its mapped status. [encoder.go:ErrorJSON]
+- `*request.BodyError` gives 413 for a body that is too large and otherwise 400, without the error text. [encoder.go:ErrorJSON] [encoder.go:bodyError]
 - Any other error gives a generic 500, and its text is never sent to the client. [encoder.go:ErrorJSON]
 - A `code` of 0 means 200 in `JSON` and `RawJSON`, but not in `Text` and `HTML`. [encoder.go:JSON] [encoder.go:RawJSON] [encoder.go:Text] [encoder.go:HTML]
 - `Read` has no size limit, so use it only for trusted responses. [reader.go:Read]

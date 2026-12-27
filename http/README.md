@@ -52,7 +52,7 @@ type UserController struct{ handler.BaseHandler }
 func (c *UserController) Create(w http.ResponseWriter, r *http.Request) {
 	var req CreateUserRequest // implements Validate() error
 	if err := c.ReadJSON(r, &req); err != nil {
-		c.Next(w, r, err) // 400 for validation errors, mapped status for cause errors
+		c.Next(w, r, err) // 400 or 413 for a bad body, 400 for validation errors, mapped status for cause errors
 		return
 	}
 	c.Body(w, User{Name: req.Name}, http.StatusCreated)
@@ -72,7 +72,10 @@ func main() {
 		middleware.Logger(logger),
 		middleware.Recovery(logger),
 		func(next http.Handler) http.Handler {
-			return auth.BearerHandler(next, []byte(os.Getenv("JWT_SECRET")))
+			// Rejects requests without a token. BearerHandler lets them through.
+			return auth.BearerHandlerWithConfig(next, auth.BearerAuthConfig{
+				Secret: []byte(os.Getenv("JWT_SECRET")),
+			})
 		},
 	)
 

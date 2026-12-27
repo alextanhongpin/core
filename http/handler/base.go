@@ -69,7 +69,8 @@ func (h BaseHandler) Logger() *slog.Logger {
 }
 
 // ReadJSON decodes JSON from the request body into the provided struct.
-// It handles content-type validation and JSON parsing errors automatically.
+// It does not check the Content-Type header. Pass its errors to Next or
+// ErrorJSON, which answer with 400 or 413 for a bad body.
 //
 // The req parameter should be a pointer to a struct that implements
 // validation if needed (e.g., has a Validate() error method).
@@ -90,6 +91,7 @@ func (h BaseHandler) ReadJSON(r *http.Request, req any) error {
 //
 // Supports:
 // - Validation errors (400 Bad Request)
+// - Request bodies that cannot be decoded (400 or 413)
 // - Cause errors with specific codes
 // - Generic errors (500 Internal Server Error)
 //
@@ -115,6 +117,7 @@ func (h BaseHandler) NoContent(w http.ResponseWriter) {
 //
 // It provides intelligent error categorization and logging:
 // - Validation errors: logged as warnings with 400 status
+// - Undecodable request bodies: logged as warnings with 400 or 413 status
 // - Cause errors: logged as errors with mapped HTTP status codes
 // - Generic errors: logged as errors with 500 status
 //
@@ -141,6 +144,7 @@ func (h BaseHandler) Next(w http.ResponseWriter, r *http.Request, err error) {
 			Map() map[string]any
 		}
 		var c *cause.Error
+		var b *request.BodyError
 
 		switch {
 		case errors.As(err, &ve), errors.As(err, &va):
@@ -162,6 +166,13 @@ func (h BaseHandler) Next(w http.ResponseWriter, r *http.Request, err error) {
 				append(attrs,
 					slog.Any("err", c),
 					slog.Int("code", codes.HTTP(c.Code)),
+				)...,
+			)
+		case errors.As(err, &b) && b.StatusCode() < http.StatusInternalServerError:
+			h.logger.WarnContext(r.Context(), "invalid request body",
+				append(attrs,
+					slog.Any("err", err),
+					slog.Int("code", b.StatusCode()),
 				)...,
 			)
 		default:
