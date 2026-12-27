@@ -17,6 +17,7 @@ Usage examples: [README.md](./README.md).
 - Time and URL methods of `Value`: `Time`, `TimeOr`, `RFC3339`, `Date` and `URL`. [value.go:Value.Time] [value.go:Value.RFC3339] [value.go:Value.Date] [value.go:Value.URL]
 - Checks on `Value`: `IsEmpty`, `Required`, `Length`, `Email`, `Contains`, `HasPrefix`, `HasSuffix`, `Match`, `InSlice` and `InSliceOr`. [value.go:Value.IsEmpty] [value.go:Value.Required] [value.go:Value.Length] [value.go:Value.Email] [value.go:Value.Match] [value.go:Value.InSlice]
 - `BodyError.StatusCode()`: 413 for a body that is too large, otherwise 400, or 500 for an invalid destination. [request.go:BodyError.StatusCode]
+- `FieldError`: a form or query value that does not fit its field; `Map()` makes it a validation error. [request.go:FieldError] [request.go:FieldError.Map]
 - Errors `BodyError`, `ErrInvalidJSON`, `ErrInvalidFormData`, `ErrBodyTooLarge` and `ErrEmptyBody`. [request.go:BodyError] [request.go:ErrInvalidJSON] [request.go:ErrInvalidFormData] [request.go:ErrBodyTooLarge] [request.go:ErrEmptyBody]
 
 ## Invariants

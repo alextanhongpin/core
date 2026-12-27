@@ -41,7 +41,9 @@ func getUser(w http.ResponseWriter, r *http.Request) {
 - `Parse[T](r, opts...)` is `DecodeJSON` into a new `T`.
 - `DecodeForm` / `DecodeQuery` bind `form` (or `json`) tagged fields of a
   struct pointer from form or query values, then call `Validate`. Numbers are
-  parsed at the field's size, so out-of-range values are errors.
+  parsed at the field's size, so out-of-range values are errors. A value that
+  does not fit its field gives a `*FieldError`, which `response.ErrorJSON`
+  answers with 400 and the name of the field.
 - `Read(r)` / `Clone(r)` buffer the body (up to `MaxBodySize`) so it can be
   read again.
 

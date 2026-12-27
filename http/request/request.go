@@ -55,6 +55,27 @@ func (b *BodyError) StatusCode() int {
 	}
 }
 
+// FieldError reports a form or query value that does not fit its struct field.
+// It has the shape of a validation error, so response.ErrorJSON answers with
+// 400 and names the field.
+type FieldError struct {
+	Name string // form or query parameter
+	err  error
+}
+
+func (f *FieldError) Unwrap() error {
+	return f.err
+}
+
+func (f *FieldError) Error() string {
+	return fmt.Sprintf("request: invalid value for %q: %v", f.Name, f.err)
+}
+
+// Map returns the field with a message that is safe to send to the client.
+func (f *FieldError) Map() map[string][]string {
+	return map[string][]string{f.Name: {"invalid value"}}
+}
+
 type validatable interface {
 	Validate() error
 }
@@ -175,7 +196,8 @@ type readCloser struct {
 	io.Closer
 }
 
-// DecodeForm parses form data into a struct using reflection
+// DecodeForm parses form data into a struct using reflection. A value that
+// does not fit its field gives a *FieldError.
 func DecodeForm(r *http.Request, v any) error {
 	if err := r.ParseForm(); err != nil {
 		if isMaxBytesError(err) {
@@ -187,7 +209,8 @@ func DecodeForm(r *http.Request, v any) error {
 	return bindFormToStruct(r.Form, v)
 }
 
-// DecodeQuery parses query parameters into a struct using reflection
+// DecodeQuery parses query parameters into a struct using reflection. A value
+// that does not fit its field gives a *FieldError.
 func DecodeQuery(r *http.Request, v any) error {
 	return bindFormToStruct(r.URL.Query(), v)
 }
@@ -223,6 +246,11 @@ func bindFormToStruct(values url.Values, v any) error {
 		value := values.Get(tagName)
 
 		if err := setFieldValue(field, value); err != nil {
+			// Any other error is about the struct, not the client's input.
+			var invalid *strconv.NumError
+			if errors.As(err, &invalid) {
+				return &FieldError{Name: tagName, err: err}
+			}
 			return fmt.Errorf("request: failed to set field %s: %w", fieldType.Name, err)
 		}
 	}
