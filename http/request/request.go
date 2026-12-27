@@ -26,6 +26,7 @@ const (
 	MaxBodySize = 10 << 20
 )
 
+// BodyError reports a request body that could not be decoded.
 type BodyError struct {
 	Body []byte
 	err  error
@@ -37,6 +38,42 @@ func (b *BodyError) Unwrap() error {
 
 func (b *BodyError) Error() string {
 	return b.err.Error()
+}
+
+// StatusCode returns the HTTP status for the error: 413 for a body that is too
+// large and 400 for any other bad body. It returns 500 if the caller passed an
+// invalid destination, which is not the client's fault.
+func (b *BodyError) StatusCode() int {
+	var invalid *json.InvalidUnmarshalError
+	switch {
+	case errors.As(b.err, &invalid):
+		return http.StatusInternalServerError
+	case errors.Is(b.err, ErrBodyTooLarge):
+		return http.StatusRequestEntityTooLarge
+	default:
+		return http.StatusBadRequest
+	}
+}
+
+// FieldError reports a form or query value that does not fit its struct field.
+// It has the shape of a validation error, so response.ErrorJSON answers with
+// 400 and names the field.
+type FieldError struct {
+	Name string // form or query parameter
+	err  error
+}
+
+func (f *FieldError) Unwrap() error {
+	return f.err
+}
+
+func (f *FieldError) Error() string {
+	return fmt.Sprintf("request: invalid value for %q: %v", f.Name, f.err)
+}
+
+// Map returns the field with a message that is safe to send to the client.
+func (f *FieldError) Map() map[string][]string {
+	return map[string][]string{f.Name: {"invalid value"}}
 }
 
 type validatable interface {
@@ -73,7 +110,8 @@ func WithRequired() DecodeOption {
 // DecodeJSON decodes the JSON request body into v.
 //
 // The body is limited to MaxBodySize bytes (WithMaxBodySize overrides it);
-// larger bodies fail with ErrBodyTooLarge. An empty body fails with
+// larger bodies fail with ErrBodyTooLarge, as do bodies that exceed the limit
+// of an http.MaxBytesReader or http.MaxBytesHandler. An empty body fails with
 // ErrEmptyBody when WithRequired is set and otherwise leaves v unchanged.
 // After decoding, or for an empty body, v.Bind(r) and then v.Validate() are
 // called if v implements them, so an empty body cannot skip validation. The
@@ -92,6 +130,9 @@ func DecodeJSON(r *http.Request, v any, opts ...DecodeOption) error {
 	if err != nil {
 		if errors.Is(err, ErrBodyTooLarge) {
 			return &BodyError{Body: b, err: ErrBodyTooLarge}
+		}
+		if isMaxBytesError(err) {
+			return &BodyError{err: fmt.Errorf("%w: %w", ErrBodyTooLarge, err)}
 		}
 		return err
 	}
@@ -145,21 +186,31 @@ func readAtMost(r *http.Request, limit int64) ([]byte, error) {
 	return b, nil
 }
 
+func isMaxBytesError(err error) bool {
+	var tooLarge *http.MaxBytesError
+	return errors.As(err, &tooLarge)
+}
+
 type readCloser struct {
 	io.Reader
 	io.Closer
 }
 
-// DecodeForm parses form data into a struct using reflection
+// DecodeForm parses form data into a struct using reflection. A value that
+// does not fit its field gives a *FieldError.
 func DecodeForm(r *http.Request, v any) error {
 	if err := r.ParseForm(); err != nil {
+		if isMaxBytesError(err) {
+			return &BodyError{err: fmt.Errorf("%w: %w: %w", ErrInvalidFormData, ErrBodyTooLarge, err)}
+		}
 		return &BodyError{err: fmt.Errorf("%w: %v", ErrInvalidFormData, err)}
 	}
 
 	return bindFormToStruct(r.Form, v)
 }
 
-// DecodeQuery parses query parameters into a struct using reflection
+// DecodeQuery parses query parameters into a struct using reflection. A value
+// that does not fit its field gives a *FieldError.
 func DecodeQuery(r *http.Request, v any) error {
 	return bindFormToStruct(r.URL.Query(), v)
 }
@@ -195,6 +246,11 @@ func bindFormToStruct(values url.Values, v any) error {
 		value := values.Get(tagName)
 
 		if err := setFieldValue(field, value); err != nil {
+			// Any other error is about the struct, not the client's input.
+			var invalid *strconv.NumError
+			if errors.As(err, &invalid) {
+				return &FieldError{Name: tagName, err: err}
+			}
 			return fmt.Errorf("request: failed to set field %s: %w", fieldType.Name, err)
 		}
 	}

@@ -7,7 +7,7 @@ Each package is an independent Go module. Install and test it from its own direc
 | [backoff](./backoff/) | Constant, linear, and jittered exponential delay policies. |
 | [broadcast](./broadcast/) | Broadcast values to subscribers; slow subscribers apply backpressure. |
 | [cache](./cache/) | Weak-reference cache whose values may be reclaimed by garbage collection. |
-| [circuitbreaker](./circuitbreaker/) | Failure and latency based circuit breaker, function decorator, and HTTP transport. |
+| [circuitbreaker](./circuitbreaker/) | Failure based circuit breaker (slow failures can count more), function decorator, and HTTP transport. |
 | [dataloader](./dataloader/) | Batch loading and deduplication of concurrent key requests. |
 | [flock](./flock/) | Generate a file once across processes using an advisory file lock (Unix). |
 | [goroutine](./goroutine/) | Start, cancel, and wait for a managed background function. |

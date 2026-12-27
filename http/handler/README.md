@@ -37,7 +37,7 @@ func (c *UserController) Create(w http.ResponseWriter, r *http.Request) {
 | Method | Description |
 | --- | --- |
 | `ReadJSON(r, v)` | `request.DecodeJSON`: bounded, runs `Bind`/`Validate`. |
-| `Next(w, r, err)` | Log `err` (validation errors as warnings) and write `response.ErrorJSON`. |
+| `Next(w, r, err)` | Log `err` (validation and request body errors as warnings) and write `response.ErrorJSON`. |
 | `ErrorHandler(fn)` / `ErrorHandlerFunc(fn)` | Adapt `func(w, r) error` handlers; returned errors go to `Next`. |
 | `JSON`, `Body`, `WriteRawJSON`, `NoContent`, `ErrorJSON`, `StreamJSON` | Response writers. |
 | `QueryValue`, `PathValue`, `FormValue`, `Params` | `request.Value` accessors; `Params` prefers the path value. |

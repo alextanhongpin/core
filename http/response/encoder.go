@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/alextanhongpin/core/http/request"
 	"github.com/alextanhongpin/errors/cause"
 	"github.com/alextanhongpin/errors/codes"
 )
@@ -95,11 +96,13 @@ func HTML(w http.ResponseWriter, html string, code int) {
 
 // ErrorJSON sends err as a JSON error body. Validation errors (anything with a
 // Map() map[string][]string or Map() map[string]any method) give 400 with the
-// field errors, *cause.Error gives its mapped status, code and message, and
-// anything else gives a generic 500 that does not leak err.
+// field errors, *cause.Error gives its mapped status, code and message,
+// *request.BodyError gives 400 or 413 without details, and anything else gives
+// a generic 500 that does not leak err.
 func ErrorJSON(w http.ResponseWriter, err error) {
 	var (
 		c  *cause.Error
+		b  *request.BodyError
 		e  *Error
 		ve interface {
 			Map() map[string][]string
@@ -136,6 +139,10 @@ func ErrorJSON(w http.ResponseWriter, err error) {
 			Message: c.Message,
 		}
 
+	case errors.As(err, &b) && b.StatusCode() < http.StatusInternalServerError:
+		code = b.StatusCode()
+		e = bodyError(b)
+
 	default:
 		e = &Error{
 			Code:    "INTERNAL_SERVER_ERROR",
@@ -144,6 +151,17 @@ func ErrorJSON(w http.ResponseWriter, err error) {
 	}
 
 	JSON(w, Body[any]{Error: e}, code)
+}
+
+func bodyError(err *request.BodyError) *Error {
+	switch {
+	case errors.Is(err, request.ErrBodyTooLarge):
+		return &Error{Code: "REQUEST_BODY_TOO_LARGE", Message: "The request body is too large"}
+	case errors.Is(err, request.ErrEmptyBody):
+		return &Error{Code: "EMPTY_REQUEST_BODY", Message: "The request body is empty"}
+	default:
+		return &Error{Code: "INVALID_REQUEST_BODY", Message: "The request body is invalid"}
+	}
 }
 
 // SetCacheHeaders sets appropriate cache headers

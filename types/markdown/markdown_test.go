@@ -90,6 +90,45 @@ func TestLoaderSync(t *testing.T) {
 	assert.Equal(t, "a", g.got)
 }
 
+// failing writes part of the body and then fails while err is set.
+type failing struct {
+	generator
+	err error
+}
+
+func (f *failing) WriteTo(w io.Writer) (int64, error) {
+	if f.err != nil {
+		n, _ := io.WriteString(w, "partial")
+		return int64(n), f.err
+	}
+	return f.generator.WriteTo(w)
+}
+
+// Regression: a failed refresh used to leave a partial file that looked fresh.
+func TestLoaderFailedRefresh(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.md")
+	f := &failing{generator: generator{vals: []string{"a", "b"}}}
+	loader := markdown.NewLoader(path, nil, time.Hour, f)
+
+	is := assert.New(t)
+	f.err = io.ErrUnexpectedEOF
+	is.ErrorIs(loader.Load(), io.ErrUnexpectedEOF)
+	_, err := os.Stat(path)
+	is.ErrorIs(err, os.ErrNotExist)
+
+	f.err = nil
+	is.NoError(loader.Load())
+	is.Equal("a", f.got)
+
+	before, err := os.ReadFile(path)
+	is.NoError(err)
+	f.err = io.ErrUnexpectedEOF
+	is.ErrorIs(loader.Save(), io.ErrUnexpectedEOF)
+	after, err := os.ReadFile(path)
+	is.NoError(err)
+	is.Equal(string(before), string(after))
+}
+
 func ExampleParseFrontmatter() {
 	src := "---\ntitle: Hello\n---\nContent"
 	meta, body, err := markdown.ParseFrontmatter[map[string]any](strings.NewReader(src))

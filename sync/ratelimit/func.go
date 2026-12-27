@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -30,11 +31,15 @@ func Func[K, V any](fn fun[K, V], cfg FuncConfig[K]) fun[K, V] {
 	}
 }
 
+// HTTP limits requests by the key that cfg.KeyFn returns and answers 429 when
+// the limit is reached. If KeyFn fails, the error is logged with slog and the
+// client gets a 500 without its text.
 func HTTP(next http.Handler, cfg FuncConfig[*http.Request]) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key, err := cfg.KeyFn(r.Context(), r)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			slog.ErrorContext(r.Context(), "ratelimit: key function failed", "error", err)
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
 		}
 		res := cfg.RateLimiter.Limit(key)

@@ -19,10 +19,10 @@ See the [README](./README.md) for examples.
 - A file without a readable `created_at` never expires. [markdown.go:Loader.expired]
 - A TTL of zero or less regenerates on every `Load`, and makes `Sync` panic. [markdown.go:NewLoader] [markdown.go:Loader.Sync]
 - `Load` and `Save` hold the loader's mutex while calling `Content`, so `Content` must not call back into the loader. [markdown.go:Loader.Load] [markdown.go:Loader.Save]
-- Saving is not atomic: if `Content.WriteTo` fails, a partial file with a fresh `created_at` remains and is used until it expires. [markdown.go:Loader.save]
+- If `Content.WriteTo` fails, the existing file is not touched. If writing to disk fails, the file is removed. A crash during the write can still leave a partial file. [markdown.go:Loader.save]
 
 ## Side Effects
-- Creates parent directories, then truncates and rewrites the file. [markdown.go:Loader.save]
+- Holds the generated body in memory, creates parent directories, then truncates and rewrites the file. [markdown.go:Loader.save]
 - `Sync` starts a goroutine and logs errors with the default `slog` logger; call the returned function to stop it and wait. [markdown.go:Loader.Sync]
 
 ## Verification

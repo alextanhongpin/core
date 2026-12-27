@@ -2,9 +2,11 @@ package ratelimit
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -57,5 +59,17 @@ func TestHTTPRetryAfterSeconds(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
 	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "2" {
 		t.Fatalf("invalid retry response: %d %q", rec.Code, rec.Header().Get("Retry-After"))
+	}
+}
+
+func TestHTTPKeyErrorIsNotSentToClient(t *testing.T) {
+	h := HTTP(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("handler ran") }), FuncConfig[*http.Request]{
+		RateLimiter: MustNewFixedWindow(Config{Limit: 1, Period: time.Second}),
+		KeyFn:       func(context.Context, *http.Request) (string, error) { return "", errors.New("secret") },
+	})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "secret") {
+		t.Fatalf("got %d %q", rec.Code, rec.Body)
 	}
 }

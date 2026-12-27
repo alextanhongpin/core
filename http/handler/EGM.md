@@ -26,7 +26,7 @@ Usage examples: [README.md](./README.md).
 
 ## Side Effects
 - Writes status, headers and body to the response. [base.go:BaseHandler.Next] [base.go:BaseHandler.JSON]
-- Logs errors if a logger is set: validation errors as warnings, all others as errors. [base.go:BaseHandler.Next]
+- Logs errors if a logger is set: validation and request body errors as warnings, all others as errors. [base.go:BaseHandler.Next]
 - `StreamJSON` sends the status and headers at once, so later errors cannot change them. [utils.go:BaseHandler.StreamJSON]
 
 ## Verification

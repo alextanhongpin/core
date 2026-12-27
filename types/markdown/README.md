@@ -90,8 +90,9 @@ func (l *Loader) Sync() (stop func())
   `Content.ReadFrom`. A nonpositive `ttl` regenerates on every load; a file
   without a parsable `created_at` never expires.
 - `Save` writes `meta` plus `created_at` (UTC, RFC 3339 with nanoseconds),
-  creating parent directories. It truncates the file before writing, so a
-  failed write leaves a partial file.
+  creating parent directories. The body is generated in memory first, so if
+  `Content.WriteTo` fails, the existing file stays as it was. If writing to
+  disk fails, the file is removed and the next `Load` generates it again.
 - `Sync` calls `Load` every `ttl` and logs errors with `slog`; it panics if
   `ttl` is not positive. `stop` stops the goroutine, waits for it, and may be
   called more than once.
