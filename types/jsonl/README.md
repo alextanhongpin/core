@@ -79,7 +79,9 @@ func CopyFunc[T any](from, to *File[T], keep func(T) bool) error
   file.
 - `Write` encodes `v` followed by a newline at the current file offset.
   With `Open` (`O_APPEND`) that is always the end of the file; with other
-  flags, a previous `ReadLines` leaves the offset where reading stopped.
+  flags, a previous `ReadLines` leaves the offset where reading stopped. The
+  decoder reads ahead, so after breaking out of the loop that is past the last
+  value you got.
 - `ReadLines` seeks to the start on each iteration and decodes values until
   EOF, an error, or the loop breaks. Call the returned function after the
   loop for the seek or decode error; it is reset when a new iteration starts.

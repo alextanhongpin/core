@@ -72,3 +72,14 @@ func TestConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestFloatBetweenExcludesMax(t *testing.T) {
+	// Adding min rounds to a multiple of 0.125 here, which can reach max.
+	const min, max = 1e15, 1e15 + 1
+	r := random.New().WithSeed(1)
+	for range 100_000 {
+		if f := r.FloatBetween(min, max); f < min || f >= max {
+			t.Fatalf("got %v, want [%v, %v)", f, float64(min), float64(max))
+		}
+	}
+}

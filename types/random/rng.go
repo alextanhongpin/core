@@ -1,6 +1,7 @@
 package random
 
 import (
+	"math"
 	"math/rand/v2"
 	"sync"
 	"time"
@@ -118,7 +119,8 @@ func (r *RNG) FloatBetween(min, max float64) float64 {
 	if max <= min {
 		return min
 	}
-	return r.Float(max-min) + min
+	// Adding min can round up to max.
+	return math.Min(r.Float(max-min)+min, math.Nextafter(max, min))
 }
 
 // Bool generates a random boolean value with 50% probability for each.

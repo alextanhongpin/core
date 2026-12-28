@@ -99,7 +99,8 @@ For constant-time comparison of other values, use `crypto/subtle` or
   plaintext and encrypting the same plaintext twice gives different results.
   Random nonces are safe for up to about 2^32 messages per key; rotate keys
   before that.
-- Input shorter than nonce plus tag returns `ErrInvalidCiphertext`. A wrong key,
+- Input shorter than nonce plus tag, or malformed base64 given to
+  `DecryptString`, returns `ErrInvalidCiphertext`. A wrong key,
   modified ciphertext, or mismatched AAD returns `ErrDecryptionFailed`, without
   saying which.
 - AAD is authenticated but not encrypted, and must be passed again to decrypt.

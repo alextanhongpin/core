@@ -65,7 +65,7 @@ func Decrypt(secret, ciphertext []byte) ([]byte, error) {
 func DecryptString(secret []byte, ciphertext string) (string, error) {
 	data, err := base64.URLEncoding.DecodeString(ciphertext)
 	if err != nil {
-		return "", fmt.Errorf("safe: failed to decode base64: %w", err)
+		return "", fmt.Errorf("%w: failed to decode base64: %w", ErrInvalidCiphertext, err)
 	}
 
 	plaintext, err := Decrypt(secret, data)

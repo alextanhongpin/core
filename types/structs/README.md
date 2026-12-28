@@ -62,7 +62,7 @@ func IsNilOrZero(x any) bool
 - `ZeroPath` clears exactly one field per path. Pointers and interfaces on the
   path are followed, slices and arrays apply the rest of the path to every
   element, and a nil pointer ends that branch without error. A missing field,
-  or a segment applied to a non-struct, is an error.
+  a segment applied to a non-struct, or an untyped nil input is an error.
 - Both need settable fields: pass a pointer (or a slice, whose elements are
   addressable). A matching unexported field, or a struct passed by value, is
   an error. Both reject an empty field list, and changes made before an error

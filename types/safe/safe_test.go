@@ -61,3 +61,10 @@ func TestInvalidKeySize(t *testing.T) {
 		t.Fatalf("want ErrInvalidKeySize, got %v", err)
 	}
 }
+
+func TestDecryptStringMalformedBase64(t *testing.T) {
+	_, err := safe.DecryptString(make([]byte, 32), "not base64!")
+	if !errors.Is(err, safe.ErrInvalidCiphertext) {
+		t.Fatalf("got %v, want ErrInvalidCiphertext", err)
+	}
+}

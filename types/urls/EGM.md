@@ -16,7 +16,7 @@ See the [README](./README.md) for examples.
 - User information in a URL is kept, so it affects equality and hashes. [urls.go:normalize]
 - A URL is not under itself, and `/path-is` is not under `/path`. [urls.go:IsScopedPrefix]
 - `IsEqual` returns false when either URL cannot be parsed. [urls.go:IsEqual]
-- `Extract` returns values as written: relative and `mailto:` links are included, and read errors are not reported. [urls.go:Extract]
+- `Extract` decodes HTML entities but does not change values otherwise: relative and `mailto:` links are included, and read errors are not reported. [urls.go:Extract]
 - Changing what `normalize` removes changes stored hashes. [urls.go:normalize] [urls.go:Hash]
 
 ## Side Effects
