@@ -8,11 +8,13 @@
 package webhook
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -37,7 +39,8 @@ func Handler(h http.Handler, secrets ...[]byte) http.Handler {
 
 // Config holds webhook verification configuration.
 type Config struct {
-	// Secrets for signature verification (supports key rotation).
+	// Secrets for signature verification (supports key rotation). Empty
+	// secrets never match.
 	Secrets [][]byte
 	// MaxAge is the maximum age of a payload (default 5 minutes; negative
 	// disables the check). While the check is enabled, payloads more than a
@@ -116,8 +119,8 @@ func Verify(r *http.Request, config Config) error {
 	if r.ContentLength > config.MaxBodySize {
 		return ErrBodyTooLarge
 	}
-	b, err := request.Read(r)
-	if errors.Is(err, request.ErrBodyTooLarge) || int64(len(b)) > config.MaxBodySize {
+	b, err := readBody(r, config.MaxBodySize)
+	if errors.Is(err, request.ErrBodyTooLarge) {
 		return ErrBodyTooLarge
 	}
 	if err != nil {
@@ -138,6 +141,30 @@ func Verify(r *http.Request, config Config) error {
 	}
 
 	return ErrInvalidSignature
+}
+
+// readBody is request.Read with a limit of at most request.MaxBodySize. It
+// reads no more than limit+1 bytes, and r.Body still yields the whole body.
+func readBody(r *http.Request, limit int64) ([]byte, error) {
+	if r.Body == nil || limit >= request.MaxBodySize {
+		return request.Read(r)
+	}
+	body := r.Body
+	r.Body = readCloser{io.LimitReader(body, limit+1), body}
+	b, err := request.Read(r)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		r.Body = readCloser{io.MultiReader(bytes.NewReader(b), body), body}
+		return nil, request.ErrBodyTooLarge
+	}
+	return b, nil
+}
+
+type readCloser struct {
+	io.Reader
+	io.Closer
 }
 
 func parseHeaders(r *http.Request) (string, time.Time, error) {
@@ -210,6 +237,7 @@ func (s *Payload) Sign(secret []byte) []byte {
 }
 
 // Verify reports, in constant time, whether signature is s signed with secret.
+// It is always false for an empty secret, which anyone could sign with.
 func (s *Payload) Verify(signature, secret []byte) bool {
-	return hmac.Equal(s.Sign(secret), signature)
+	return len(secret) > 0 && hmac.Equal(s.Sign(secret), signature)
 }
