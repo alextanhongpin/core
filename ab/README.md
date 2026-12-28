@@ -80,6 +80,8 @@ results, err := engine.GetExperimentResults("button_color")
   still passed to the store.
 - Results give Wilson intervals and a pooled z-test of each variant against
   the first one, without correction for multiple comparisons.
+- `StartTime`, `EndTime`, `MinSampleSize` and `MinDetectableEffect` are stored
+  for you, but the engine does not act on them.
 - The engine owns the `*Experiment` passed to `CreateExperiment`; change its
   status with `SetStatus`.
 
@@ -103,7 +105,14 @@ analysis, err := engine.GetBanditResults("banner")          // arms sorted by ra
 rec, err := engine.GetExperimentRecommendation("banner")    // "continue" or "stop"
 ```
 
-Call `RecordReward` once per `SelectArm`. Rates are rewards / pulls, regret is
+The recommendation is "stop" once there are at least 100 pulls in total, more
+than 50 of the best arm, and the best arm's 95% interval lies above the next
+one's.
+
+Epsilon-greedy and UCB1 pick arms by the average numeric `reward`; Thompson
+sampling uses only `success`.
+
+Call `RecordReward` once per `SelectArm`. Rates are successes / pulls, regret is
 empirical (best observed rate minus the arm's rate, times its pulls), and arm
 intervals are a normal approximation of the Beta posterior. Bandit allocation
 is not a substitute for a fixed-horizon significance test.

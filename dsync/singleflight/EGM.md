@@ -14,14 +14,14 @@ Usage examples and configuration tables are in the hand-written [README](./READM
 - Errors: `ErrTimeout`, `ErrSubscriptionClosed`; `lock.ErrExpired` when the fill lease was lost before storing. [group.go:ErrTimeout] [group.go:ErrSubscriptionClosed] [cache.go:Cache.store]
 
 ## Invariants
-- Callers on the same `Group` get the leader's error. Callers in other processes only learn that it finished, not whether it succeeded. [group.go:Group.Do] [group.go:Group.doOrWait]
+- Callers on the same `Group` get the leader's error, unless the leader's own context ended: then they start over and one of them leads. Callers in other processes only learn that it finished, not whether it succeeded. [group.go:Group.Do] [group.go:Group.doOrWait]
 - `did` is true only for the caller whose callback ran and succeeded. [group.go:Group.Do]
 - Calling `Do` with the same key inside the callback deadlocks. [group.go:Group.Do]
 - Pub/Sub messages are only hints; waiters check the lease key and also poll it. [group.go:Group.wait]
 - A value is stored only if the caller still holds the lease; one Lua script checks and writes. [cache.go:publishCache] [cache.go:Cache.store]
 - That script uses two keys, so Redis Cluster is not supported. [cache.go:publishCache]
 - If the caller gives up, a running getter gets 30 more seconds, so it must not use anything that ends with the request. [fill.go:abandonedFillTimeout] [fill.go:Group.doFill]
-- `LoadOrStore` returns `redis.Nil` only after three leaders elsewhere finished without storing a value. [cache.go:remoteFillAttempts] [cache.go:Cache.LoadOrStore]
+- `LoadOrStore` returns `redis.Nil` if three leaders elsewhere finished without storing a value, if the stored value is gone before it is read back, or if the getter returns it. [cache.go:remoteFillAttempts] [cache.go:Cache.LoadOrStore]
 - `ttl` 0 means no expiry; negative or below 1 ms is an error. [cache.go:Cache.LoadOrStore]
 
 ## Side Effects

@@ -36,7 +36,7 @@ A runnable version is in [example_test.go](example_test.go): `go test -run Examp
 - Applies to 200 responses to GET and HEAD. An ETag set by the handler is kept.
 - Generated ETags are weak (`W/"..."`), because an outer middleware may still compress the body.
 - `If-None-Match` supports lists, `*` and weak comparison. A 304 has no body, `Content-Type`, `Content-Length` or `Content-Encoding`, and no `Last-Modified` if there is an ETag. Other headers stay.
-- The response is buffered up to `MaxBytes` (default 1 MiB). Larger responses, and those the handler flushes, are streamed without a generated ETag or a 304.
+- The response is buffered up to `MaxBytes` (default 1 MiB). Larger responses, those the handler flushes, and those that announce a `Trailer`, are streamed without a generated ETag or a 304.
 - A HEAD handler that writes no body gets no generated ETag, as it would differ from the one for GET.
 
 ## Response cache

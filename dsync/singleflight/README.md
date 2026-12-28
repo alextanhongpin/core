@@ -184,7 +184,7 @@ Check with `errors.Is`; errors can be joined. `lock` is
 |-------|------|------------|
 | `ErrTimeout` | Another process held the lease for longer than `WaitTTL`. | Retry later, or raise `WaitTTL` to cover your slowest `fn`. |
 | `ErrSubscriptionClosed` | The Pub/Sub connection closed while waiting. | Retry. |
-| `redis.Nil` (cache only) | Three leaders in other processes in a row finished without storing a value (their getters failed). After a single remote failure the caller retries the fill itself. | Retry, or treat as a miss. |
+| `redis.Nil` (cache only) | Three leaders in other processes in a row finished without storing a value (their getters failed). After a single remote failure the caller retries the fill itself. Also returned if the value expired or was deleted before it was read back, or if your getter returned it. | Retry, or treat as a miss. |
 | `lock.ErrExpired` | The lease expired before it could be renewed, so `fn`'s context was canceled. In `Cache`, nothing was stored. | Retry. Raise `LockTTL` if Redis is slow to answer. |
 | `lock.ErrLocked` (+ `context.Canceled`, `lock.ErrExpired`) | Lease loss in `Do`: renewal found the lease taken over, deleted or expired while `fn` ran. `fn`'s context is canceled, and `Do` returns `did=false` with a joined error, e.g. `context canceled` + `lock.ErrLocked` (renewal) + `lock.ErrExpired` (release). | `fn`'s work may have overlapped with another caller; raise `LockTTL` if `fn` stalls. |
 | `context.Canceled` / `DeadlineExceeded` | Your `ctx` ended. | Normal shutdown path. |

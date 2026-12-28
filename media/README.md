@@ -9,7 +9,7 @@ go get github.com/alextanhongpin/core/media
 
 Requires Go 1.26+. Two functions run external programs, which must be installed:
 `NormalizeAudio` needs `ffmpeg`, and `ExtractText` needs `pdftotext` (Poppler) for
-PDF only.
+PDF only. If one is missing, the error matches `exec.ErrNotFound`.
 
 ## Usage
 
@@ -62,7 +62,7 @@ text, err := media.ExtractText(ctx, m, media.TextOptions{}) // UTF-8, "\n" line 
 | PPTX | Slide text in presentation order; slides separated by `\f` |
 | PDF | `pdftotext` output; each page ends with `\f` |
 
-Headers, footnotes, comments and speaker notes are left out. There is no OCR, so
+For DOCX and PPTX, headers, footnotes, comments and speaker notes are left out. There is no OCR, so
 scanned PDFs yield no text. XLSX is identified but its text is not extracted.
 
 ## Formats
@@ -97,6 +97,11 @@ a `*StatusError`.
 - `Parse` reads headers only. A file can pass and still fail to decode, and
   headers can misstate a duration. `NormalizeAudio` enforces its own
   `MaxDuration` on the decoded samples.
+- Default limits: 1 hour for `NormalizeAudio`, 50 million pixels for
+  `NormalizeImage`, and 10 MiB of text for `ExtractText`. Beyond them you get
+  `ErrTooLarge`.
+- The default HTTP client connects directly, ignoring `HTTP_PROXY` and similar
+  variables, and gives up after 30 seconds.
 - With `Policy.MaxDuration` set, audio that does not state its duration
   (fragmented MP4, some streamed FLAC) is rejected.
 - `Width` and `Height` are as stored. `NormalizeImage` applies JPEG EXIF rotation,

@@ -72,7 +72,7 @@ type Runner interface{ Do(context.Context, func(context.Context) error) error }
 type Config struct {
 	MaxRetries int                         // excludes the initial call
 	Backoff    Backoff                     // alias of backoff.Backoff
-	Retryable  func(error) (error, bool)   // classify; nil retries all but cancellation
+	Retryable  func(error) (error, bool)   // classify; nil retries all but cancellation and deadline errors
 	Throttler  Limiter
 }
 func NonRetryableErrors(targets ...error) func(error) (error, bool)

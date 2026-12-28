@@ -10,6 +10,9 @@ import (
 )
 
 var (
+	// ErrNilHandler is not returned by this package.
+	//
+	// Deprecated: use ErrNilLogger, ErrNilMeter or ErrNilRegisterer.
 	ErrNilHandler = errors.New("handler cannot be nil")
 )
 

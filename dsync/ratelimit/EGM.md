@@ -13,7 +13,7 @@ Usage examples and configuration tables are in the hand-written [README](./READM
 - `Result`: verdict, remaining quota, reset and retry times. [interfaces.go:Result]
 - `NewMiddleware`, `MustNewMiddleware`, `MiddlewareConfig`: HTTP middleware; `Limiter`, `KeyFunc` and `OnFailure` are required. [http.go:NewMiddleware] [http.go:MustNewMiddleware] [http.go:MiddlewareConfig]
 - `FailurePolicy`: `FailOpen`, `FailClosed`, `FailLocal`. [http.go:FailurePolicy]
-- `Decision`: what `Observe` receives for each request. [http.go:Decision]
+- `Decision`: what `Observe` receives for each request, except when the client is gone before the limiter answers. [http.go:Decision]
 - Redis functions `rl_fixed_window` and `rl_gcra` in the library `ratelimit`. [code.lua:rl_fixed_window] [code.lua:rl_gcra] [code.go:LibraryName]
 - Errors: `ErrNotSetup`, `ErrEmptyKey`, `ErrNegative`, `ErrCoolingDown`. [errors.go:ErrNotSetup] [errors.go:ErrEmptyKey] [errors.go:ErrNegative] [http.go:ErrCoolingDown]
 

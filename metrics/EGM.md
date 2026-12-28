@@ -18,7 +18,7 @@ Go module for measuring HTTP services. It offers Prometheus collectors with a mi
 
 - The Prometheus collectors are not registered; the caller must register the ones it uses. [metrics.go:RequestDuration]
 - The `path` label is the route pattern, never the raw URL path, so label values stay bounded. [metrics.go:RequestDurationHandler] [metrics.go:routePath]
-- A panic in the wrapped handler is recorded as status 500 and continues to the caller. [metrics.go:RequestDurationHandler]
+- `RequestDurationHandler` records a panic in the wrapped handler as status 500 and lets it continue to the caller. `CounterHandler` and `TrackerHandler` record nothing then. [handlers.go:CounterHandler] [handlers.go:TrackerHandler] [metrics.go:RequestDurationHandler]
 - A `REDTracker` is not safe for concurrent use, and `Done` must be called exactly once. [metrics.go:REDTracker]
 - `NewTracker` panics when the Redis client is nil. Redis needs the RedisBloom module. [tracker.go:NewTracker] [tracker.go:Tracker]
 - `Stats` covers only the all-time top 10 paths, and only those with requests on the chosen day. [tracker.go:topK] [tracker.go:Tracker.Stats]

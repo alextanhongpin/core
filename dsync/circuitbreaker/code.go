@@ -63,7 +63,8 @@ func install(ctx context.Context, client redis.UniversalClient) error {
 
 // ErrNotSetup is returned (wrapped) by Do and SetStatus when the Lua
 // functions are not loaded on the Redis server, for example because Setup was
-// never run or the server was flushed. Detect it with errors.Is and call Setup.
+// never run or the server lost its data. FLUSHALL keeps functions; FUNCTION
+// FLUSH removes them. Detect it with errors.Is and call Setup.
 var ErrNotSetup = errors.New("circuitbreaker: Redis function missing, call circuitbreaker.Setup first")
 
 // wrapErr adds ErrNotSetup to the error Redis returns when Setup was not run.

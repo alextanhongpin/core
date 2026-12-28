@@ -18,7 +18,7 @@ Go module that connects `golang.org/x/exp/event` to common backends: logs to `lo
 ## Invariants
 
 - Constructors reject a nil logger, meter or registerer with an error. [slog.go:ErrNilLogger] [metric.go:ErrNilMeter] [prometheus.go:ErrNilRegisterer]
-- Bad events do not panic. They go to the error handler, or to `log.Printf` by default, and are dropped. [metric.go:MetricHandler.handleError] [prometheus.go:PrometheusHandler.handleError] [slog.go:SlogHandler.handleError]
+- Bad events do not panic. They go to the error handler, or to `log.Printf` by default, and are dropped. A label that OpenTelemetry cannot hold, such as a `uint64`, is left out without an error, and the metric is still recorded. [metric.go:labelToAttribute] [metric.go:MetricHandler.handleError] [prometheus.go:PrometheusHandler.handleError] [slog.go:SlogHandler.handleError]
 - The slog handler processes only log events; the metric handlers process only metric events. [slog.go:SlogHandler.Event] [metric.go:MetricHandler.Event] [prometheus.go:PrometheusHandler.Event]
 - A label named `error` raises a log event to the Error level. [slog.go:SlogHandler.Event]
 - In Prometheus, a metric's label names are fixed by its first event. Reusing a name with another type or namespace gives `ErrMetricConflict`. [prometheus.go:PrometheusHandler] [prometheus.go:PrometheusHandler.collector] [prometheus.go:ErrMetricConflict]

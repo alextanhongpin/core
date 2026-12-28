@@ -30,7 +30,9 @@ See [README.md](./README.md) for usage and [INTERPRETING_RESULTS.md](./INTERPRET
 - Only active experiments assign users. `AssignVariant` returns `nil, nil` for a user who is not targeted, and an existing assignment never changes. [ab.go:ExperimentEngine.AssignVariant]
 - A conversion needs an existing assignment and, if the event names a variant, it must match. Each user converts at most once in the counts. [ab.go:ExperimentEngine.RecordConversion]
 - The first variant is the control in result tests. [ab.go:ExperimentEngine.GetExperimentResults]
-- Bandit arms need unique, non-empty IDs and non-negative priors; `Epsilon` must be in `[0, 1]`. [bandit.go:BanditEngine.CreateBanditExperiment]
+- Bandit arms need unique, non-empty IDs and non-negative priors; `Epsilon` must be in `[0, 1]`. Zero selects a default: 0.1 for `Epsilon`, 2 for the UCB `Confidence`, and 1 for each prior. So pure greedy selection is not possible. [bandit.go:BanditEngine.CreateBanditExperiment]
+- The engines store `Experiment.StartTime`, `EndTime`, `MinSampleSize` and `MinDetectableEffect` but never act on them. Only the status starts or stops an experiment. [ab.go:Experiment]
+- `RecordReward` still updates a stopped experiment, so late rewards count; only `SelectArm` is refused. [bandit.go:BanditEngine.RecordReward] [bandit.go:BanditEngine.SelectArm]
 - Call `RecordReward` once per `SelectArm`; the engine does not check this. [bandit.go:BanditEngine.SelectArm] [bandit.go:BanditEngine.RecordReward]
 
 ## Side Effects

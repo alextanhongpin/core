@@ -7,11 +7,11 @@ Go module for public-key encryption that stays safe against quantum computers. I
 ## Interface
 
 - `Encrypter` and `Decrypter` are the interfaces callers should depend on. [pqc.go:Encrypter] [pqc.go:Decrypter]
-- Suites: `HybridMLKEM768X25519` (recommended), `MLKEM1024`, and `ClassicalX25519`, which is not quantum safe. [pqc.go:HybridMLKEM768X25519] [pqc.go:MLKEM1024] [pqc.go:ClassicalX25519]
+- Suites: `HybridMLKEM768X25519` (recommended), `MLKEM1024`, and `ClassicalX25519`, which is not quantum safe. `String` gives a suite's HPKE identifiers. [pqc.go:Suite.String] [pqc.go:HybridMLKEM768X25519] [pqc.go:MLKEM1024] [pqc.go:ClassicalX25519]
 - `GenerateKey(id, suite)` creates a `PrivateKey`, which encrypts, decrypts and gives its `Public` half. [pqc.go:GenerateKey] [pqc.go:PrivateKey.Encrypt] [pqc.go:PrivateKey.Decrypt] [pqc.go:PrivateKey.Public]
 - `PublicKey` only encrypts. [pqc.go:PublicKey.Encrypt]
 - Keys are saved with `MarshalBinary` and read with `ParsePublicKey` or `ParsePrivateKey`. [pqc.go:PublicKey.MarshalBinary] [pqc.go:PrivateKey.MarshalBinary] [pqc.go:ParsePublicKey] [pqc.go:ParsePrivateKey]
-- `NewKeyring(primary, old...)` encrypts with the primary key and decrypts with any key it holds. `NeedsRotation` reports envelopes sealed to another key. [pqc.go:NewKeyring] [pqc.go:Keyring.Encrypt] [pqc.go:Keyring.Decrypt] [pqc.go:Keyring.NeedsRotation]
+- `NewKeyring(primary, old...)` encrypts with the primary key and decrypts with any key it holds. `NeedsRotation` reports envelopes sealed to another key, and `Primary` returns the primary key. [pqc.go:Keyring.Primary] [pqc.go:NewKeyring] [pqc.go:Keyring.Encrypt] [pqc.go:Keyring.Decrypt] [pqc.go:Keyring.NeedsRotation]
 - Errors: `ErrDecrypt`, `ErrMalformed`, `ErrUnknownKey`, `ErrSuiteMismatch` and `ErrInvalidKeyID`. [pqc.go:ErrDecrypt] [pqc.go:ErrMalformed] [pqc.go:ErrUnknownKey] [pqc.go:ErrSuiteMismatch] [pqc.go:ErrInvalidKeyID]
 
 ## Invariants

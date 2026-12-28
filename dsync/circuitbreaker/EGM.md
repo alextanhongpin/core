@@ -14,6 +14,7 @@ Usage examples and configuration tables are in the hand-written [README](./READM
 - `Status`: `Unknown`, `Closed`, `HalfOpen`, `Opened`, `Disabled`, `ForcedOpen`. [circuitbreaker.go:Status]
 - Redis functions `cb_begin`, `cb_commit`, `cb_set_status` in the library `circuitbreaker`. [code.lua:cb_begin] [code.lua:cb_commit] [code.lua:cb_set_status] [code.go:LibraryName]
 - Errors: `ErrOpened` (the function was not called), `ErrNotSetup`. [circuitbreaker.go:ErrOpened] [code.go:ErrNotSetup]
+- `Options`: a deprecated alias of `Config`. [circuitbreaker.go:Options]
 
 ## Invariants
 - Function names, argument order, return values and hash fields are shared with deployed versions: only add to them. [code.lua:register_function]

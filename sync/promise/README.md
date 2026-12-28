@@ -101,7 +101,8 @@ func (*Channel[T]) Done() bool
   true.
 - **`Map`.** Built on [`sync/cache`](../cache): weakly held, so entries can be
   re-created after GC, and competing `Deferred` promises may be allocated per
-  key with only one installed. There is no delete.
+  key with only one installed. The others cannot be settled, and stay registered
+  with the context given to `NewMap` until it ends. There is no delete.
 - Returned values are shared between awaiters; mutable values need caller
   synchronization.
 

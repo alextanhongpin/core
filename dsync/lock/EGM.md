@@ -20,7 +20,7 @@ Usage examples and configuration tables are in the hand-written [README](./READM
 - Expiry is counted from before the Redis call, so the local view never outlives the key. [lock.go:Locker.Do]
 - `Do` waits for the callback to return, so the callback must stop when its context is canceled. [lock.go:Locker.Do]
 - Calling `Do` with the same key inside the callback deadlocks (with `NoRetry` it returns `ErrLocked`). [lock.go:Locker.Do]
-- Callers in one process queue per key before asking Redis; only the context limits that wait. [lock.go:Locker] [lock.go:Locker.Do]
+- Callers in one process queue per key before asking Redis; only the context limits that wait. With `NoRetry` they do not queue: `Do` returns `ErrLocked` at once. [lock.go:NoRetry] [lock.go:Locker] [lock.go:Locker.Do]
 - Redis 8.4+ is required (`SET IFDEQ`, `DELEX`). [client.go:Client]
 
 ## Side Effects

@@ -155,7 +155,8 @@ const (Unknown, Closed, HalfOpen, Opened, Disabled, ForcedOpen Status)
 - **Errors.** `Do` returns `fn`'s error unchanged, or `ErrOpened` without
   running `fn`. The breaker does not recover panics.
 - **Ignored errors.** An error wrapped with `Ignore` counts as neither success
-  nor failure, and `Do` returns the original error. Use it for errors that are
+  nor failure, and `Do` returns the original error. If you wrap or join the ignored
+  error, `Do` still returns only the original and drops the rest. Use it for errors that are
   not the dependency's fault, such as validation or a local rate limit.
 - **`Func`** counts every error returned by the wrapped function, except
   ignored ones and `context.Canceled` caused by the caller's context. `Do` gets
