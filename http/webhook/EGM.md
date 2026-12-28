@@ -23,7 +23,7 @@ Usage examples: [README.md](./README.md).
 
 ## Side Effects
 - Reads the request body into memory, up to the body limit, and restores it for the next handler. [webhook.go:Verify] [webhook.go:readBody]
-- Replies 413 for a body that is too large and 401 for other failures, unless `ErrorHandler` is set. [webhook.go:defaultErrorHandler]
+- Replies 413 for a body that is too large, also when an outer `http.MaxBytesHandler` stops it, and 401 for other failures, unless `ErrorHandler` is set. [webhook.go:defaultErrorHandler]
 - `SignRequest` sets the ID and timestamp headers and adds one signature header per secret. [webhook.go:Payload.SignRequest]
 
 ## Verification

@@ -12,10 +12,13 @@ import (
 // along the way are followed, and slices and arrays apply the rest of the path
 // to every element. A nil pointer on the path is skipped.
 //
-// It returns an error if a segment does not exist, a segment is applied to a
+// It returns an error if input is an untyped nil, a segment does not exist, a segment is applied to a
 // value that is not a struct, or the target cannot be set (unexported, or
 // input not passed by pointer). Paths processed before the error stay changed.
 func ZeroPath(input any, fieldPaths ...string) error {
+	if input == nil {
+		return errors.New("structs: input is nil")
+	}
 	if len(fieldPaths) == 0 {
 		return errors.New("structs: field paths cannot be empty")
 	}

@@ -36,8 +36,8 @@ plaintext, err := key.Decrypt(envelope, aad)
 ```
 
 Code that only needs to encrypt or decrypt should depend on the `Encrypter` and
-`Decrypter` interfaces; `*PublicKey`, `*PrivateKey` and `*Keyring` implement
-them.
+`Decrypter` interfaces. `*PrivateKey` and `*Keyring` implement both; `*PublicKey`
+only encrypts.
 
 ## Suites
 
@@ -46,6 +46,9 @@ them.
 | `HybridMLKEM768X25519` | ML-KEM-768 + X25519 | yes | Default. |
 | `MLKEM1024` | ML-KEM-1024 | yes | Policies that require ML-KEM-1024 (for example CNSA 2.0). |
 | `ClassicalX25519` | DHKEM(X25519) | **no** | Decrypting data from before a migration. |
+
+`MLKEM1024` derives keys with HKDF-SHA384 and the others with HKDF-SHA256. All
+encrypt with AES-256-GCM. `Suite.String` gives the HPKE identifiers.
 
 ## Key rotation and migration
 

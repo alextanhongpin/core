@@ -129,7 +129,7 @@ var ErrOpened   = errors.New("cb: opened")
 var ErrNotSetup = errors.New("circuitbreaker: Redis function missing, call circuitbreaker.Setup first")
 ```
 
-`Do` returns `fn`'s error (use `errors.Is`), `ErrOpened` if `fn` was skipped, the context's error if `ctx` is already done, or a Redis error. Details in [Errors](#errors).
+`Do` returns `fn`'s error (use `errors.Is`), `ErrOpened` if `fn` was skipped, `context.Cause(ctx)` if `ctx` is already done, or a Redis error. Details in [Errors](#errors).
 
 ## How it works
 
@@ -222,7 +222,7 @@ cfg := circuitbreaker.Config{
 |---|---|---|
 | `ErrOpened` | The breaker is Opened or ForcedOpen, and `fn` was **not** called | Fail fast, or serve a cached or default response |
 | The error from `fn` | `fn` ran and failed | Handle it as usual. It was counted |
-| `ErrNotSetup` (wrapped) | The Lua functions are not loaded on that Redis (Setup never ran, or the server was flushed). Message starts with `circuitbreaker: Redis function missing, call circuitbreaker.Setup first:` | Call `Setup` at startup |
+| `ErrNotSetup` (wrapped) | The Lua functions are not loaded on that Redis (Setup never ran, the server lost its data, or `FUNCTION FLUSH` was run; `FLUSHALL` keeps functions). Message starts with `circuitbreaker: Redis function missing, call circuitbreaker.Setup first:` | Call `Setup` at startup |
 | Other Redis errors | Redis is unreachable | See below |
 
 Use `errors.Is`. After a failed call, a Redis error from recording the result is joined with `fn`'s error.

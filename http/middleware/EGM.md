@@ -17,6 +17,8 @@ Usage examples: [README.md](./README.md).
 - `Recovery` panics again on `http.ErrAbortHandler`, and cannot change the status once the response has started. [middleware.go:Recovery]
 - An empty `AllowedOrigins` allows every origin. With `*`, credentials headers are never sent. [middleware.go:CORS]
 - Only real preflights (`OPTIONS` with an allowed `Origin` and `Access-Control-Request-Method`) are answered directly; all other requests reach the handler. [middleware.go:CORS]
+- CORS defaults: methods GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS; headers `Accept`, `Content-Type`, `Content-Length` and `Authorization`; `MaxAge` 86400 seconds. A negative `MaxAge` leaves the header out. [middleware.go:CORS]
+- `NewSecurityHeaders` rejects an `HSTSMaxAge` between 0 and 1 second, HSTS options while HSTS is off, a `FrameOptions` other than `DENY`, `SAMEORIGIN` or `HeaderOff`, and control characters in a value. [security_headers.go:SecurityHeadersConfig.validate]
 - `HSTSPreload` needs `HSTSIncludeSubdomains` and a max age of at least 365 days. [security_headers.go:SecurityHeadersConfig.validate]
 - Security headers are set before the handler runs, so the handler can replace or remove them. [security_headers.go:NewSecurityHeaders]
 

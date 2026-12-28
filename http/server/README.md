@@ -28,7 +28,8 @@ err := server.WaitGroup(
   with `SO_REUSEPORT` and sends `SIGQUIT` to the old process (found via the
   `APP_PPID` environment variable), which then drains and exits. `SIGTERM`,
   `SIGQUIT` and `SIGINT` shut down gracefully. Errors are fatal (it calls
-  `log.Fatal`). Prefer your orchestrator's rolling restarts when available.
+  `log.Fatal`), except that a failed upgrade is only logged and the old process
+  keeps serving. Prefer your orchestrator's rolling restarts when available.
 
 ## Timeouts
 

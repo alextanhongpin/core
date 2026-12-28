@@ -126,3 +126,9 @@ func ExampleZeroField() {
 	fmt.Println(accounts)
 	// Output: [{a@example.com } {b@example.com }]
 }
+
+func TestZeroPathNilInput(t *testing.T) {
+	if err := structs.ZeroPath(nil, "A"); err == nil {
+		t.Fatal("want an error for a nil input")
+	}
+}

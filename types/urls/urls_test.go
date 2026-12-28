@@ -202,3 +202,10 @@ func Example() {
 	// true
 	// false
 }
+
+func TestExtractDecodesEntities(t *testing.T) {
+	got := urls.Extract(strings.NewReader(`<a href="/x?a=1&amp;b=2">x</a>`))
+	if len(got) != 1 || got[0] != "/x?a=1&b=2" {
+		t.Fatalf("got %q", got)
+	}
+}

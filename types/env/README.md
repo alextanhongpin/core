@@ -86,7 +86,8 @@ func IsSet(name string) bool    // set and non-empty
 - Values are trimmed of surrounding whitespace, and so is each slice element.
 - `Parse` uses `strconv` and must consume the whole string: `"12abc"` and
   out-of-range values such as `"300"` for `uint8` are errors. Integers accept
-  base prefixes (`0x`, `0o`, `0b`) and `_` separators. Booleans accept
+  base prefixes (`0x`, `0o`, `0b`) and `_` separators. A leading `0` alone also
+  means octal: `"010"` is 8, and `"080"` is an error. Booleans accept
   `1, t, T, TRUE, true, True` and their false counterparts.
 - Named types work: `env.Load[Port]("PORT")` for `type Port int`.
 - `*Or` variants return the default on any error, including a malformed value.

@@ -152,7 +152,7 @@ More runnable examples are in [example_test.go](example_test.go).
 
 `Cache[T]` encodes the value with the codec and calls the storage. `Redis`
 maps each method to a single command (`GET`, `SET`, `SET NX`, `SET NX GET`,
-`GETDEL`, `SET IFDEQ`, `DELEX IFDEQ`, `PTTL`, `PEXPIRE`, `DEL`), so each call
+`GETDEL`, `SET IFDEQ`, `DELEX IFDEQ`, `EXISTS`, `PTTL`, `PEXPIRE`, `DEL`), so each call
 is atomic.
 
 `LoadOrCreate` on a storage or `Cache` only de-duplicates calls **inside one

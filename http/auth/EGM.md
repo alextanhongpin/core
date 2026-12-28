@@ -8,7 +8,7 @@ Usage examples: [README.md](./README.md).
 ## Interface
 - `BearerAuth(r) (string, bool)`: reads the bearer token from the `Authorization` header. [auth.go:BearerAuth]
 - `BearerHandler(h, secret)`: optional bearer auth. A request without a token passes; an invalid token is rejected. [bearer.go:BearerHandler]
-- `BearerHandlerWithConfig(h, BearerAuthConfig)`: the same, with `Secret`, `Optional` and `OnError`. [bearer.go:BearerHandlerWithConfig] [bearer.go:BearerAuthConfig]
+- `BearerHandlerWithConfig(h, BearerAuthConfig)`: with `Secret`, `Optional` and `OnError`. Unlike `BearerHandler`, it rejects a request without a token unless `Optional` is set. [bearer.go:BearerHandlerWithConfig] [bearer.go:BearerAuthConfig]
 - `RequireBearerHandler(h)` and `RequireBearerHandlerWithOptions(h, RequireBearerOptions)`: reject requests that have no verified claims in their context. [bearer.go:RequireBearerHandler] [bearer.go:RequireBearerHandlerWithOptions]
 - `DefaultBearerErrorHandler`: replies 401 with a `WWW-Authenticate` challenge. [bearer.go:DefaultBearerErrorHandler]
 - `BasicHandler(h, credentials)` and `BasicHandlerWithConfig(h, BasicAuthConfig)`: HTTP Basic auth. [basic.go:BasicHandler] [basic.go:BasicHandlerWithConfig]
@@ -18,6 +18,7 @@ Usage examples: [README.md](./README.md).
 - `Claims`: the registered JWT claims; `Sign` takes them and `Verify` returns them. [jwt.go:Claims]
 - Context keys `ClaimsContext`, `UsernameContext` and `LoggerContext`. [context.go:ClaimsContext] [context.go:UsernameContext] [context.go:LoggerContext]
 - Errors `ErrMissingToken`, `ErrClaimsInvalid`, `ErrTokenInvalid`, `ErrTokenExpired` and `ErrNoSecret`. [bearer.go:ErrMissingToken] [jwt.go:ErrClaimsInvalid] [jwt.go:ErrTokenInvalid] [jwt.go:ErrTokenExpired] [jwt.go:ErrNoSecret]
+- `BasicAuthConfig.Realm`: "Restricted" if empty. `BasicHandler` uses "User Visible Realm". [basic.go:BasicAuthConfig] [basic.go:BasicHandler]
 
 ## Invariants
 - Verification accepts only the configured signing method and requires an expiry. It checks the issuer when `Issuer` is set. [jwt.go:JWT.VerifyWithCustomClaims]

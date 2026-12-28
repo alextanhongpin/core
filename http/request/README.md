@@ -36,8 +36,8 @@ func getUser(w http.ResponseWriter, r *http.Request) {
   `v` keeps its zero value. `v.Bind(r)` and `v.Validate()` run after
   decoding when implemented, also for an empty body. Decoding errors are
   `*BodyError` (with the raw body) wrapping `ErrInvalidJSON`, `ErrBodyTooLarge`
-  or the JSON error. Its `StatusCode()` is 413 for a body that is too large and
-  otherwise 400; `response.ErrorJSON` uses it. The body is restored for later readers.
+  or the JSON error. Its `StatusCode()` is 413 for a body that is too large,
+  500 for an invalid destination, and otherwise 400; `response.ErrorJSON` uses it. The body is restored for later readers.
 - `Parse[T](r, opts...)` is `DecodeJSON` into a new `T`.
 - `DecodeForm` / `DecodeQuery` bind `form` (or `json`) tagged fields of a
   struct pointer from form or query values, then call `Validate`. Numbers are
@@ -46,14 +46,16 @@ func getUser(w http.ResponseWriter, r *http.Request) {
   answers with 400 and the name of the field. A form that is too large fails
   with `ErrBodyTooLarge` (413) only if `http.MaxBytesReader` or
   `http.MaxBytesHandler` limits the body. The 10 MB form limit built into
-  `net/http` gives a plain `ErrInvalidFormData` (400).
+  `net/http` gives a plain `ErrInvalidFormData` (400). Multipart bodies are not
+  parsed, and `DecodeForm` also binds URL query values. For a repeated parameter
+  only the first value is used; separate the items of a `[]string` with commas.
 - `Read(r)` / `Clone(r)` buffer the body (up to `MaxBodySize`) so it can be
   read again.
 
 ## Values
 
 `QueryValue`, `QueryValues`, `PathValue`, `FormValue` and `HeaderValue`
-return `Value`, a string with helpers:
+return `Value` (`QueryValues` a slice of them), a string with helpers:
 
 - conversion: `Int`, `Int32`, `Int64`, `Bool` return the zero value for invalid
   input. So does `Float64`, but it accepts `NaN` and `Inf`, and gives `±Inf` for

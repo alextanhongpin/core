@@ -44,6 +44,7 @@ info := pagination.BuildPageInfo(page, func(id string) string {
 
 - `NewOffsetPagination(page, limit)` defaults invalid values (page 1,
   limit 10) and clamps the page so the offset cannot overflow.
-- `Validate(max)`, `TotalPages()`, `HasNext()`, `HasPrev()` use `Total`.
+- `TotalPages()` and `HasNext()` use `Total`, so set it first. `Validate(max)`
+  and `HasPrev()` do not.
 - `PaginateOffset(items, p)` slices an in-memory result set and sets
   `p.Total`.

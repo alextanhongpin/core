@@ -10,7 +10,7 @@ in-flight futures) for as long as someone still uses them.
 collector as soon as nothing else references them. Use a regular map or an LRU
 if entries must survive. For distributed caching see `dsync/cache`.
 
-`sync/dataloader`, `sync/promise` and `dsync/lock` are built on this package, so
+`sync/dataloader`, `sync/promise`, `dsync/lock` and `dsync/idempotent` are built on this package, so
 its API is kept stable.
 
 ## Installation

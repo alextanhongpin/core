@@ -13,7 +13,7 @@ For installation and examples, see the [README](./README.md).
 - `ShedderConfig`: a limit per priority and an `OnReject` hook. [shed.go:ShedderConfig]
 - `Priority` values `Normal` (the zero value), `Critical`, `Low`; `String` gives a label. [shed.go:Priority] [shed.go:Normal] [shed.go:Critical] [shed.go:Low] [shed.go:Priority.String]
 - `Func(fn, t)`: wraps a typed function. [func.go:Func]
-- `HTTP(next, t)` and `ShedHTTP(next, s, classify)`: answer 503 with `Retry-After: 1` when a request is not admitted. [http.go:HTTP] [shed.go:ShedHTTP]
+- `HTTP(next, t)` and `ShedHTTP(next, s, classify)`: answer 503 with `Retry-After: 1` when a request is not admitted. `ShedHTTP` panics if `s` or `classify` is nil. [http.go:HTTP] [shed.go:ShedHTTP]
 
 ## Invariants
 - At most `Limit` calls run and `BacklogLimit` calls wait; the rest get `ErrCapacityExceeded`. [throttle.go:New] [throttle.go:Throttler.Do]

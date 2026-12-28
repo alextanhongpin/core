@@ -29,7 +29,7 @@ different content.
 
 `Verify(r, config)` (used by `Handler` / `HandlerWithConfig`):
 
-1. requires the ID and timestamp headers (`ErrMissingHeader`,
+1. requires the ID, timestamp and signature headers (`ErrMissingHeader`,
    `ErrInvalidTimestamp`);
 2. rejects payloads older than `MaxAge` (default 5 minutes, negative
    disables) or more than a minute in the future (`ErrExpired`);

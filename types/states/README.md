@@ -115,6 +115,7 @@ var ErrUnknownTransition, ErrInvalidTransition error
 
 type Transition[T comparable] struct{ Name string; From, To T }
 func NewTransition[T comparable](name string, from, to T) Transition[T]
+func (t Transition[T]) String() string // "name: from -> to"
 type Listener[T comparable] func(t Transition[T])
 
 func NewStateMachine[T comparable](initial T, transitions ...Transition[T]) *StateMachine[T]
@@ -149,7 +150,8 @@ func (sm *StateMachine[T]) HasCycle() bool
   an earlier one is not.
 - `Next` returns the first step that is not done, and false when the sequence is
   complete or `Failed`.
-- Each method call evaluates every step condition exactly once, so a single
+- Each method that checks conditions evaluates every one exactly once per call
+  (`TotalSteps` and `Steps` check none), so a single
   result is consistent even if conditions change. Separate calls may disagree
   if conditions change between them.
 - A `Step` without a condition (the zero value) is not done.

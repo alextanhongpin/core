@@ -12,12 +12,15 @@ import "github.com/alextanhongpin/core/metrics"
 The collectors are package variables and are not registered. Register the
 ones you use:
 
-| Collector         | Type                  | Labels                              |
-| ----------------- | --------------------- | ----------------------------------- |
-| `InFlightGauge`   | gauge                 | –                                   |
-| `RequestDuration` | histogram, seconds    | `method`, `path`, `status`, `version` |
-| `ResponseSize`    | histogram, bytes      | –                                   |
-| `RED`             | histogram, seconds    | `service`, `action`, `status`       |
+| Collector         | Metric name                | Type               | Labels                                |
+| ----------------- | -------------------------- | ------------------ | ------------------------------------- |
+| `InFlightGauge`   | `in_flight_requests`       | gauge              | –                                     |
+| `RequestDuration` | `request_duration_seconds` | histogram, seconds | `method`, `path`, `status`, `version` |
+| `ResponseSize`    | `response_size_bytes`      | histogram, bytes   | –                                     |
+| `RED`             | `red_duration_seconds`     | histogram, seconds | `service`, `action`, `status`         |
+
+The durations use the default Prometheus buckets. `ResponseSize` has buckets up
+to 1500 bytes, so all larger responses count only in `+Inf`.
 
 ```go
 reg := prometheus.NewRegistry()

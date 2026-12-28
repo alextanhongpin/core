@@ -59,6 +59,9 @@
 // MHTML archive parsing:
 // https://pkg.go.dev/github.com/alextanhongpin/core/text/mhtml
 //
+// Quantum-safe public-key encryption:
+// https://pkg.go.dev/github.com/alextanhongpin/core/crypto/pqc
+//
 // Image, audio, and document retrieval, validation, and normalization:
 // https://pkg.go.dev/github.com/alextanhongpin/core/media
 package core

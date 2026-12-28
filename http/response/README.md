@@ -16,6 +16,9 @@ response.JSON(w, response.Body[[]User]{
 response.ErrorJSON(w, err)
 ```
 
+`data` is left out when it is empty (`[]`, `{}`, `""` or `null`), so clients must
+treat a missing `data` as an empty list.
+
 ## Functions
 
 | Function | Description |
@@ -39,7 +42,7 @@ response.ErrorJSON(w, err)
 - `*request.BodyError` (from `request.DecodeJSON` and `DecodeForm`) → 413
   `REQUEST_BODY_TOO_LARGE`, or 400 `EMPTY_REQUEST_BODY` or
   `INVALID_REQUEST_BODY`. A form over the 10 MB limit of `net/http` is a 400,
-  unless `http.MaxBytesReader` limits the body;
+  unless `http.MaxBytesReader` limits the body. An invalid destination is a 500;
 - anything else → 500 `INTERNAL_SERVER_ERROR` with a generic message; the
   original error is never exposed.
 

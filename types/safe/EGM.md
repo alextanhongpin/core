@@ -12,7 +12,7 @@ See the [README](./README.md) for examples.
 - `EncryptWithAAD` and `DecryptWithAAD` also authenticate extra data that is not encrypted. [aes_gcm.go:EncryptWithAAD] [aes_gcm.go:DecryptWithAAD]
 - `Signature`, `SignatureString` and `SignatureHex` sign data. [safe.go:Signature] [safe.go:SignatureString] [safe.go:SignatureHex]
 - `VerifySignature`, `VerifySignatureString` and `VerifySignatureHex` check signatures. [safe.go:VerifySignature] [safe.go:VerifySignatureString] [safe.go:VerifySignatureHex]
-- `ErrInvalidKeySize`, `ErrInvalidCiphertext` and `ErrDecryptionFailed` are the sentinel errors. [aes_gcm.go:ErrInvalidKeySize] [aes_gcm.go:ErrInvalidCiphertext] [aes_gcm.go:ErrDecryptionFailed]
+- `ErrInvalidKeySize`, `ErrInvalidCiphertext` and `ErrDecryptionFailed` are the sentinel errors. `DecryptString` returns `ErrInvalidCiphertext` for malformed base64. [aes_gcm.go:DecryptString] [aes_gcm.go:ErrInvalidKeySize] [aes_gcm.go:ErrInvalidCiphertext] [aes_gcm.go:ErrDecryptionFailed]
 
 ## Invariants
 - AES keys must be 16, 24 or 32 bytes. [aes_gcm.go:newGCM] [aes_gcm.go:GenerateKey]

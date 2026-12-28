@@ -14,7 +14,7 @@ See the [README](./README.md) for examples.
 ## Invariants
 - Pass a pointer (or a slice) so that fields can be set; a matching field that cannot be set is an error. [field.go:walkValue] [path.go:walkPathValue]
 - `ZeroField` does not search map values and does not report names that match nothing. [field.go:walkValue]
-- `ZeroPath` returns an error for a field that does not exist, and skips nil pointers. [path.go:walkPathValue]
+- `ZeroPath` returns an error for an untyped nil input or a field that does not exist, and skips nil pointers. [path.go:ZeroPath] [path.go:walkPathValue]
 - At least one field or path is required. [field.go:ZeroField] [path.go:ZeroPath]
 - A non-nil empty slice or map is not zero for `IsNilOrZero`. [zero.go:IsNilOrZero]
 

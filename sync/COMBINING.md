@@ -126,5 +126,7 @@ know your capacity:
 - **Lower the breaker's `OpenTimeout`** (default 1 minute) if a dependency
   usually recovers faster, and limit probes with `HalfOpenMaxCalls`.
 - **Set Redis client timeouts.** go-redis ignores context deadlines while reading
-  unless `ContextTimeoutEnabled` is set. The `dsync` packages return an error
-  when Redis is down; decide for each use whether to go on without them.
+  unless `ContextTimeoutEnabled` is set. Most `dsync` calls return an error
+  when Redis is down; decide for each use whether to go on without them. The
+  `ratelimit` middleware asks you for that choice (`OnFailure`), and
+  `killswitch` keeps its last known state.

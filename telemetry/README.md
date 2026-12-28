@@ -28,11 +28,13 @@ hits.Record(ctx, 1, event.String("route", "/users"))
 - `NewSlogHandler` writes log events to a `*slog.Logger`. A label named
   `error` raises the level to Error and marks the current span as failed.
   `trace_id`/`span_id` are added when the context carries a span, and
-  `AddSource` reports the `event.Log` call site.
+  `AddSource` reports the `event.Log` call site. If the event has them, its
+  source and parent are added as `in`, `owner`, `name` and `parent`.
 - `NewMetricHandler` records metric events on an OpenTelemetry `metric.Meter`:
   `Counter` → Int64Counter, `FloatGauge` → Float64Gauge,
   `DurationDistribution` → Float64Histogram in seconds (or milliseconds for
-  `event.UnitMilliseconds`).
+  `event.UnitMilliseconds`). Labels of other types than string, int64, float64
+  and bool are left out.
 - `NewPrometheusHandler` registers one vector per metric name on first use.
   Histogram names get a `_seconds` (or `_milliseconds`) suffix and
   `UnitBytes` metrics a `_bytes` suffix. Label names are fixed by the first
@@ -52,7 +54,8 @@ path, so set it explicitly.
 - `NewTracer` installs a global OTLP/HTTP tracer provider and the W3C
   trace-context and baggage propagators. By default it sends plain HTTP to
   `localhost:4318`. Configure it with `OTEL_EXPORTER_OTLP_*`: an `https://`
-  endpoint uses TLS, an `http://` one does not. `SampleRate` is the root sampling ratio: 0 samples nothing.
+  endpoint uses TLS, an `http://` one does not. `SampleRate` is the root sampling ratio: 0 starts no
+  sampled traces, but a request whose parent span is sampled is still sampled.
   Call the returned shutdown function with a bounded context.
 - `HTTPHandler` traces requests except `/health`; spans are named
   `METHOD PATTERN` once an `http.ServeMux` matches, else `METHOD`.

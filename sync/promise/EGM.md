@@ -18,7 +18,7 @@ For installation and examples, see the [README](./README.md).
 ## Invariants
 - Only the first settlement counts; later ones do nothing. [channel.go:Channel.Send] [promise.go:Promise]
 - Settle or abort every `Deferred` promise. Otherwise its context stays registered with the parent and leaks. [promise.go:Promise] [promise.go:Deferred]
-- With `Map`, the caller that gets `loaded == false` must settle or abort the promise. [promise.go:Map]
+- With `Map`, the caller that gets `loaded == false` must settle or abort the promise. When callers race to create a key, the losing promises are dropped unsettled and stay registered with the context given to `NewMap` until it ends. [promise.go:NewMap] [promise.go:Map]
 - `Abort` does not wait for the function given to `New`, which must honor cancellation itself. [promise.go:Promise.Abort] [promise.go:New]
 - Combinators do not abort the other promises. They panic when called without any. [promise.go:Race] [promise.go:Any] [promise.go:All] [promise.go:AllSettled]
 - `All` and `AllSettled` keep the input order. [promise.go:All] [promise.go:AllSettled]

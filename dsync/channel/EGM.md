@@ -18,7 +18,7 @@ Usage examples and configuration tables are in the hand-written [README](./READM
 - The payload lives in the stream field `data`; an entry without it gives `ErrMalformedEntry` with the ID set, so readers can skip it. [channel.go:dataKey] [channel.go:Channel.RecvAfter]
 - The cursor `$` is resolved to an ID once per call, so polling does not skip entries. [channel.go:Channel.RecvAfter]
 - Calling `Recv` in a loop can miss entries sent between calls; use `RecvAfter` to read all of them. [channel.go:Channel.Recv]
-- Waiting reads block Redis for at most 100 ms at a time (never `BLOCK 0`), so cancellation is noticed soon. [channel.go:pollInterval] [channel.go:Channel.RecvAfter]
+- Waiting reads use `BLOCK 100` (never `BLOCK 0`). Redis can take up to 200 ms to end such a read, so cancellation is noticed within about 200 ms. [channel.go:pollInterval] [channel.go:Channel.RecvAfter]
 
 ## Side Effects
 - `Send` runs `XADD`. The stream grows until `Trim` or `Close`. [channel.go:Channel.Send]

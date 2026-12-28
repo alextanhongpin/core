@@ -131,3 +131,20 @@ func TestWebhookMaxBodySizeBoundsRead(t *testing.T) {
 		}
 	}
 }
+
+func TestWebhookOuterBodyLimit(t *testing.T) {
+	const body = "a body over the outer limit"
+	secret := []byte("secret")
+	for _, limit := range []int64{0, 1024} { // the default limit and a lower one
+		cfg := webhook.DefaultConfig(secret)
+		cfg.MaxBodySize = limit
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		webhook.NewPayload([]byte(body)).SignRequest(r, secret)
+
+		w := httptest.NewRecorder()
+		http.MaxBytesHandler(webhook.HandlerWithConfig(ok, cfg), 8).ServeHTTP(w, r)
+		if w.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("MaxBodySize %d: status = %d, want 413", limit, w.Code)
+		}
+	}
+}
