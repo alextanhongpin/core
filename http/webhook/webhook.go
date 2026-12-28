@@ -120,7 +120,8 @@ func Verify(r *http.Request, config Config) error {
 		return ErrBodyTooLarge
 	}
 	b, err := readBody(r, config.MaxBodySize)
-	if errors.Is(err, request.ErrBodyTooLarge) {
+	var outerLimit *http.MaxBytesError // from an http.MaxBytesHandler around h
+	if errors.Is(err, request.ErrBodyTooLarge) || errors.As(err, &outerLimit) {
 		return ErrBodyTooLarge
 	}
 	if err != nil {
