@@ -14,6 +14,7 @@ See the [README](./README.md) for examples.
 - Output always ends with a newline. [dump.go:FPrettyPrint]
 - Unexported struct fields are skipped. [dump.go:printRecursive]
 - Cycles through pointers, maps and slices print a marker instead of recursing forever. [dump.go:printRecursive]
+- `Dump` is used for values and map keys, with a value or a pointer receiver, but not for fields inside a map key. [dump.go:asDumper] [dump.go:formatKey]
 - Nil pointers print `nil` without calling `Dump` on them. [dump.go:printRecursive]
 - Map keys of string, integer and float kinds are sorted; other key kinds print in random order. [dump.go:printRecursive]
 

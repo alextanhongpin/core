@@ -50,3 +50,28 @@ func TestMapKeysSorted(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+type keyID int
+
+func (keyID) Dump() string { return "key(redacted)" }
+
+func TestPointerDumperRedactsValues(t *testing.T) {
+	r := redacted{secret: "hunter2"}
+	for name, value := range map[string]any{
+		"value":     r,
+		"field":     struct{ R redacted }{r},
+		"map value": map[string]redacted{"a": r},
+		"map key":   map[redacted]int{r: 1},
+		"any key":   map[any]int{r: 1},
+		"array":     [1]redacted{r},
+		"interface": []any{r},
+	} {
+		got := dump.SDump(value)
+		if strings.Contains(got, "hunter2") || !strings.Contains(got, "redacted(h…)") {
+			t.Errorf("%s: not redacted: %s", name, got)
+		}
+	}
+	if got := dump.SDump(map[keyID]int{42: 1}); !strings.Contains(got, "key(redacted): 1") {
+		t.Errorf("map key not redacted: %s", got)
+	}
+}
