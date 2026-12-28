@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptrace"
+	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/uptrace/opentelemetry-go-extra/otelsql"
@@ -64,6 +67,10 @@ func HTTPHandler(next http.Handler) http.Handler {
 	)
 }
 
+// NewTracer installs a global tracer provider that exports spans over
+// OTLP/HTTP, and returns its shutdown function. By default it sends plain HTTP
+// to localhost:4318. The OTEL_EXPORTER_OTLP_* variables change that: an https
+// endpoint uses TLS.
 func NewTracer(ctx context.Context, cfg TracerConfig) (func(context.Context) error, error) {
 	res, err := resource.Merge(
 		resource.Default(),
@@ -79,10 +86,6 @@ func NewTracer(ctx context.Context, cfg TracerConfig) (func(context.Context) err
 	}
 
 	// https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/
-	// TODO: Setup OTEL_EXPORTER_OTLP_ENDPOINT where appropriate.
-	// e.g.
-	// grpc: "http://localhost:4317"
-	// http: "http://localhost:4318"
 	shutdown, err := initHTTPTracerProvider(ctx, res, cfg)
 	if err != nil {
 		return nil, err
@@ -91,10 +94,33 @@ func NewTracer(ctx context.Context, cfg TracerConfig) (func(context.Context) err
 	return shutdown, nil
 }
 
+// otlpTransportEnv lists the variables from which the exporter decides whether
+// to use TLS.
+var otlpTransportEnv = []string{
+	"OTEL_EXPORTER_OTLP_ENDPOINT",
+	"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+	"OTEL_EXPORTER_OTLP_INSECURE",
+	"OTEL_EXPORTER_OTLP_TRACES_INSECURE",
+	"OTEL_EXPORTER_OTLP_CERTIFICATE",
+	"OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE",
+	"OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE",
+	"OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE",
+}
+
+// otlpTransportFromEnv reports whether the environment configures the exporter's
+// transport. WithInsecure must not be used then, because it would override it.
+func otlpTransportFromEnv() bool {
+	return slices.ContainsFunc(otlpTransportEnv, func(name string) bool {
+		return strings.TrimSpace(os.Getenv(name)) != ""
+	})
+}
+
 func initHTTPTracerProvider(ctx context.Context, res *resource.Resource, cfg TracerConfig) (func(context.Context) error, error) {
-	exporter, err := otlptracehttp.New(ctx,
-		otlptracehttp.WithInsecure(),
-	)
+	var opts []otlptracehttp.Option
+	if !otlpTransportFromEnv() {
+		opts = append(opts, otlptracehttp.WithInsecure())
+	}
+	exporter, err := otlptracehttp.New(ctx, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("creating otlptracehttp: %w", err)
 	}
