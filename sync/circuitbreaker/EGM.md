@@ -19,6 +19,7 @@ For installation and examples, see the [README](./README.md).
 ## Invariants
 - Create it with `New` or `MustNew`; the zero value is not usable. [circuitbreaker.go:CircuitBreaker]
 - While closed, failures are counted in a fixed window that starts at the first failure; successes do not reset it. [circuitbreaker.go:CircuitBreaker.inc] [circuitbreaker.go:CircuitBreaker.Do]
+- Nil hooks add weight by default: a `context.DeadlineExceeded` error adds 2, and a slow failed call adds 1 to 4. Use hooks that return 0 to count every failure once. [circuitbreaker.go:DefaultConfig] [circuitbreaker.go:Config.WithDefaults]
 - `SlowCallCount` adds weight only to calls that return an error; slow successes are not counted as failures. [circuitbreaker.go:CircuitBreaker.Do] [circuitbreaker.go:Config.SlowCallCount]
 - Any failure while half-open opens the breaker again. [circuitbreaker.go:CircuitBreaker.halfOpen]
 - A result that started in an older state does not change the current state. [circuitbreaker.go:CircuitBreaker.generation] [circuitbreaker.go:CircuitBreaker.Do]

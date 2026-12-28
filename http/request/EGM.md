@@ -16,7 +16,7 @@ Usage examples: [README.md](./README.md).
 - Text methods of `Value`: `String`, `StringOr`, `Trim`, `Lower`, `Upper`, `Split`, `CSV`, `FromBase64` and `ToBase64`. [value.go:Value.StringOr] [value.go:Value.Split] [value.go:Value.CSV] [value.go:Value.FromBase64]
 - Time and URL methods of `Value`: `Time`, `TimeOr`, `RFC3339`, `Date` and `URL`. [value.go:Value.Time] [value.go:Value.RFC3339] [value.go:Value.Date] [value.go:Value.URL]
 - Checks on `Value`: `IsEmpty`, `Required`, `Length`, `Email`, `Contains`, `HasPrefix`, `HasSuffix`, `Match`, `InSlice` and `InSliceOr`. [value.go:Value.IsEmpty] [value.go:Value.Required] [value.go:Value.Length] [value.go:Value.Email] [value.go:Value.Match] [value.go:Value.InSlice]
-- `BodyError.StatusCode()`: 413 for a body that is too large, otherwise 400, or 500 for an invalid destination. [request.go:BodyError.StatusCode]
+- `BodyError.StatusCode()`: 413 for a body that is too large, otherwise 400, or 500 for an invalid destination. `DecodeForm` gives 413 only for a limit set with `http.MaxBytesReader`; the 10 MB form limit of `net/http` gives 400. [request.go:BodyError.StatusCode]
 - `FieldError`: a form or query value that does not fit its field; `Map()` makes it a validation error. [request.go:FieldError] [request.go:FieldError.Map]
 - Errors `BodyError`, `ErrInvalidJSON`, `ErrInvalidFormData`, `ErrBodyTooLarge` and `ErrEmptyBody`. [request.go:BodyError] [request.go:ErrInvalidJSON] [request.go:ErrInvalidFormData] [request.go:ErrBodyTooLarge] [request.go:ErrEmptyBody]
 
@@ -25,7 +25,7 @@ Usage examples: [README.md](./README.md).
 - Form and query decoding call only `Validate()`, not `Bind`. The target must be a pointer to a struct. [request.go:bindFormToStruct]
 - After a body over the limit, `r.Body` still gives the complete original stream. [request.go:readAtMost]
 - Numbers that do not fit the field or type are errors; they never wrap. [request.go:setFieldValue] [value.go:Value.parseInt]
-- `Int`, `Bool` and similar methods return the zero value for invalid input. The `Or` variants keep an explicit `0`. [value.go:Value.Int] [value.go:Value.IntOr]
+- `Int`, `Bool` and similar methods return the zero value for invalid input. `Float64` can also return `NaN` or `±Inf`; `Float64Or` and `Float64Range` reject them. The `Or` variants keep an explicit `0`. [value.go:Value.Int] [value.go:Value.IntOr] [value.go:Value.Float64]
 - `Time` returns the zero time and no error for an empty value; `TimeOr` returns its default for an empty or invalid one. [value.go:Value.Time] [value.go:Value.TimeOr]
 
 ## Side Effects

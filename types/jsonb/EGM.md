@@ -20,8 +20,8 @@ See the [README](./README.md) for examples.
 - Map keys are visited in random order, so `Get` results across keys are unordered. [jsonb.go:Get]
 
 ## Side Effects
-- `Set`, `Delete` and `Reviver` change the input in place, without locking. [jsonb.go:Set] [jsonb.go:Delete] [jsonb.go:Reviver]
-- Changes made before an error are kept. [jsonb.go:Reviver]
+- `Set`, `Delete` and `Reviver` change the input in place, without locking. `Get` writes every element back unchanged, so concurrent calls on the same data are a race too. [jsonb.go:Get] [jsonb.go:Set] [jsonb.go:Delete] [jsonb.go:Reviver]
+- Changes made before an error or `ErrSkip` are kept, except deletions from an array that was still being visited. [jsonb.go:Reviver]
 
 ## Verification
 - Run from the `types` directory: `go test ./jsonb`

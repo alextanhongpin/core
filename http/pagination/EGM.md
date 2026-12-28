@@ -18,7 +18,7 @@ Usage examples: [README.md](./README.md).
 - Fetch `Cursor.Limit()` rows: one more than the page size, to detect another page. [cursor.go:Cursor.Limit] [cursor.go:Paginate]
 - Forward rows must be in ascending cursor order, backward rows in descending order. Pages are always returned ascending. [cursor.go:Paginate]
 - `HasPrev` is always false going forward, and `HasNext` is always false going backward, because they are unknown. [cursor.go:paginateForward] [cursor.go:paginateBackward]
-- `Validate` requires exactly one of `First` and `Last`, up to the given maximum. `CursorFromString` does not validate. [cursor.go:Cursor.Validate] [cursor.go:CursorFromString]
+- `Validate` requires exactly one of `First` and `Last`, up to the given maximum. `CursorFromString` neither validates nor decodes: pass `After` and `Before` through `DecodeCursor` if they came from `EncodeCursor`. [cursor.go:Cursor.Validate] [cursor.go:CursorFromString]
 - Cursors are not signed, so treat decoded values as user input. [cursor.go:DecodeCursor]
 - `EncodeCursor` returns `""` if the value cannot be encoded. [cursor.go:EncodeCursor]
 

@@ -43,7 +43,10 @@ func getUser(w http.ResponseWriter, r *http.Request) {
   struct pointer from form or query values, then call `Validate`. Numbers are
   parsed at the field's size, so out-of-range values are errors. A value that
   does not fit its field gives a `*FieldError`, which `response.ErrorJSON`
-  answers with 400 and the name of the field.
+  answers with 400 and the name of the field. A form that is too large fails
+  with `ErrBodyTooLarge` (413) only if `http.MaxBytesReader` or
+  `http.MaxBytesHandler` limits the body. The 10 MB form limit built into
+  `net/http` gives a plain `ErrInvalidFormData` (400).
 - `Read(r)` / `Clone(r)` buffer the body (up to `MaxBodySize`) so it can be
   read again.
 
@@ -52,8 +55,9 @@ func getUser(w http.ResponseWriter, r *http.Request) {
 `QueryValue`, `QueryValues`, `PathValue`, `FormValue` and `HeaderValue`
 return `Value`, a string with helpers:
 
-- conversion: `Int`, `Int32`, `Int64`, `Float64`, `Bool` return the zero
-  value for invalid input;
+- conversion: `Int`, `Int32`, `Int64`, `Bool` return the zero value for invalid
+  input. So does `Float64`, but it accepts `NaN` and `Inf`, and gives `±Inf` for
+  a number that is too large; `Float64Or` and `Float64Range` reject these;
 - defaults: `IntOr`, `Int64Or`, `Float64Or`, `BoolOr`, `StringOr`, ... return
   the default only for empty or invalid input (an explicit `0` is kept);
 - validation: `IntRange`, `Float64Range`, ... return an error for invalid,

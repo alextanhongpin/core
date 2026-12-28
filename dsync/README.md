@@ -54,8 +54,8 @@ if err != nil {
   use in `main`/init code.
 - **You own the Redis client.** Constructors take a
   [go-redis v9](https://github.com/redis/go-redis) client (`*redis.Client`;
-  `ratelimit` and `circuitbreaker` accept any `redis.UniversalClient`). Share
-  one client across packages and close it yourself when you are done.
+  `ratelimit`, `circuitbreaker` and `killswitch` accept any
+  `redis.UniversalClient`). Share one client across packages and close it yourself when you are done.
 - **Errors are sentinels.** Compare with `errors.Is` (for example
   `errors.Is(err, circuitbreaker.ErrOpened)`); errors may be wrapped.
 - **Everything takes a `context.Context`** and stops when it is cancelled.
@@ -80,9 +80,9 @@ if err != nil {
   hold a lock. Nothing here gives exactly-once side effects; make protected
   resources tolerate a duplicate (for example with a version check) when that
   matters.
-- **Redis Cluster.** `ratelimit` and `circuitbreaker` work with a
-  `*redis.ClusterClient` (`Setup` installs the functions on every master). The
-  other packages target a single primary; operations that touch more than one
+- **Redis Cluster.** `ratelimit`, `circuitbreaker` and `killswitch` work with
+  a `*redis.ClusterClient` (for the first two, `Setup` installs the functions on
+  every master). The other packages target a single primary; operations that touch more than one
   key need those keys in the same hash slot.
 
 ## Developing

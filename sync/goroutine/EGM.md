@@ -13,7 +13,7 @@ For installation and examples, see the [README](./README.md).
 ## Invariants
 - `Start` does not wait for the previous function, so two can overlap. [goroutine.go:Goroutine]
 - Functions must return when their context is canceled, or `Stop` blocks forever. [goroutine.go:Goroutine.Stop]
-- Functions must not call `Start` or `Stop` on the same instance while `Stop` is waiting, because `Stop` holds the mutex. [goroutine.go:Goroutine.Stop]
+- Functions must never call `Stop` on the same instance, because `Stop` waits for them. They must not call `Start` while `Stop` is waiting, because `Stop` holds the mutex. [goroutine.go:Goroutine.Stop]
 
 ## Side Effects
 - Each `Start` creates one goroutine and one child context. [goroutine.go:Goroutine.start]

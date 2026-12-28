@@ -79,7 +79,8 @@ The package-level functions use `DefaultInitialisms`.
 - Characters other than Unicode letters and digits separate words. Within a
   word, splits happen at lower-to-upper (`apiServer`), digit-to-upper
   (`1990Year`), upper-to-digit (`ID1`), and acronym-to-word
-  (`HTTPServer`) boundaries.
+  (`HTTPServer`) boundaries. These splits know only ASCII letters and digits, so
+  `caféBar` stays one word.
 - Initialisms are matched case-sensitively in the input. Where several
   splits are possible, the one that matches the most initialisms wins, so
   `XMLHTTPRequest` becomes `xml http request`.
