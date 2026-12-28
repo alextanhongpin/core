@@ -138,6 +138,13 @@ const (Unknown, Closed, HalfOpen, Opened, Disabled, ForcedOpen Status)
 - **Failure weight** is `1 + FailureCount(err) + SlowCallCount(duration)` for
   failed calls only. Successes in the closed state do not reset the failure
   window. Hooks must return non-negative values.
+- **Default weights.** A nil hook selects the default one, which adds weight:
+  `FailureCount` adds 2 for `context.DeadlineExceeded`, and `SlowCallCount` adds
+  1 above 1s, 2 from 30s and 4 from 1m. So one timeout counts as at least 3
+  failures, and opens a breaker with `FailureThreshold: 3`. Pass a hook that
+  returns 0 to turn a weight off.
+- **Other defaults.** 100 failures in 1s open the breaker for 1m, and 20
+  successes no more than 1s apart close it.
 - **Half-open probes.** By default any number of calls run concurrently while
   half-open. Set `HalfOpenMaxCalls` to admit at most N in-flight probes; extra
   callers get `ErrOpened`. A probe slot is released when `fn` returns or

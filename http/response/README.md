@@ -38,7 +38,8 @@ response.ErrorJSON(w, err)
 - `*cause.Error` → `codes.HTTP(code)` with the error's name and message;
 - `*request.BodyError` (from `request.DecodeJSON` and `DecodeForm`) → 413
   `REQUEST_BODY_TOO_LARGE`, or 400 `EMPTY_REQUEST_BODY` or
-  `INVALID_REQUEST_BODY`;
+  `INVALID_REQUEST_BODY`. A form over the 10 MB limit of `net/http` is a 400,
+  unless `http.MaxBytesReader` limits the body;
 - anything else → 500 `INTERNAL_SERVER_ERROR` with a generic message; the
   original error is never exposed.
 

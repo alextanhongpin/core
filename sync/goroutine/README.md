@@ -68,8 +68,9 @@ func (*Goroutine) Stop()                                                   // ca
   canceled when the callback returns. Parent cancellation reaches the callback.
 - Callbacks must return after `ctx` is canceled. A callback that ignores
   cancellation makes `Stop` block forever.
-- A callback must not call `Start` or `Stop` on the same instance while `Stop`
-  is waiting (deadlock).
+- A callback must never call `Stop` on the same instance: `Stop` waits for that
+  callback, so it deadlocks. Calling `Start` from a callback deadlocks while
+  `Stop` is waiting.
 - Panics in a callback are not recovered and crash the process; recover inside
   the callback if needed. There is no error return; report errors through your
   own channel or state.

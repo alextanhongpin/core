@@ -114,9 +114,10 @@ var ErrCapacityExceeded, ErrTimeout error
 - **Admission.** `Do` rejects with `ErrCapacityExceeded` when `Limit +
   BacklogLimit` calls are already running or waiting. Otherwise it runs `fn`
   synchronously once a slot is free, or returns `ErrTimeout` if
-  `BacklogTimeout` expires first. With the zero `Config`, `BacklogTimeout` is 0
-  and a busy throttler returns `ErrTimeout` immediately; use `DefaultConfig`
-  for a queued setup.
+  `BacklogTimeout` expires first. With the zero `Config` there is no backlog,
+  so a busy throttler returns `ErrCapacityExceeded` immediately. With a
+  `BacklogLimit` but no `BacklogTimeout`, it returns `ErrTimeout` immediately.
+  Use `DefaultConfig` for a queued setup.
 - **Cancellation.** An already-canceled `ctx` returns its cause without
   running `fn`. `ctx` ending while waiting returns its cause. `fn` receives the
   original caller context (the timeout covers waiting only, not execution), and

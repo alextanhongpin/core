@@ -15,8 +15,9 @@ go get github.com/alextanhongpin/core/dsync/cache
 ```
 
 **Requirements:** Go 1.27+ (from `go.mod`). **Redis 8.4+** for
-`Redis.CompareAndSwap` and `Redis.CompareAndDelete` (`SET IFDEQ`, `DELEX`). `FS` needs no
-Redis. Full reference: [pkg.go.dev](https://pkg.go.dev/github.com/alextanhongpin/core/dsync/cache).
+`Redis.CompareAndSwap` and `Redis.CompareAndDelete` (`SET IFDEQ`, `DELEX`), 7.0+ for
+`LoadOrStore` and `LoadOrCreate` (`SET NX GET`), and 6.2+ for `LoadAndDelete` (`GETDEL`).
+`FS` needs no Redis. Full reference: [pkg.go.dev](https://pkg.go.dev/github.com/alextanhongpin/core/dsync/cache).
 
 ## Quick start
 

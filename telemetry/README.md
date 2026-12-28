@@ -49,9 +49,10 @@ path, so set it explicitly.
 
 ## Tracing helpers
 
-- `NewTracer` installs a global OTLP/HTTP tracer provider (insecure transport;
-  configure with `OTEL_EXPORTER_OTLP_*`) and the W3C trace-context and baggage
-  propagators. `SampleRate` is the root sampling ratio: 0 samples nothing.
+- `NewTracer` installs a global OTLP/HTTP tracer provider and the W3C
+  trace-context and baggage propagators. By default it sends plain HTTP to
+  `localhost:4318`. Configure it with `OTEL_EXPORTER_OTLP_*`: an `https://`
+  endpoint uses TLS, an `http://` one does not. `SampleRate` is the root sampling ratio: 0 samples nothing.
   Call the returned shutdown function with a bounded context.
 - `HTTPHandler` traces requests except `/health`; spans are named
   `METHOD PATTERN` once an `http.ServeMux` matches, else `METHOD`.

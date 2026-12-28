@@ -25,7 +25,7 @@ Usage examples and configuration tables are in the hand-written [README](./READM
 - Only one `FS` may use a directory at a time: its lock is a mutex inside the process. [fs.go:FS]
 - `FS` files start with an 8-byte big-endian expiry in Unix nanoseconds (0 means none) and are named by the SHA-256 of the key. Changing either orphans stored data. [fs.go:expirySize] [fs.go:fileName]
 - `GoFunc` names must be unique per function in a storage, because the key is the name plus a hash of the argument. [func.go:GoFunc]
-- `Redis` compare operations need Redis 8.4+ (`SET IFDEQ`, `DELEX`). [redis.go:Redis.CompareAndSwap] [redis.go:Redis.CompareAndDelete]
+- `Redis` compare operations need Redis 8.4+ (`SET IFDEQ`, `DELEX`), `LoadOrStore` and `LoadOrCreate` need 7.0+ (`SET NX GET`), and `LoadAndDelete` needs 6.2+ (`GETDEL`). [redis.go:Redis.CompareAndSwap] [redis.go:Redis.CompareAndDelete] [redis.go:Redis.LoadOrStore] [redis.go:Redis.LoadAndDelete]
 
 ## Side Effects
 - `Redis` reads and writes string keys under the exact key given; it adds no prefix. [redis.go:Redis]

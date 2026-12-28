@@ -83,9 +83,10 @@ func PrettyPrint(v any) // to os.Stdout
   interfaces print `nil`; nil and empty slices and maps both print `T{}`.
 - A pointer, map, or slice that contains itself prints `<cycle detected: T>`.
   The same pointer appearing twice side by side is not a cycle.
-- A value (or its address) implementing `Dumper` prints its `Dump()` result
-  verbatim, which is useful for redacting secrets. `Dump` is not called on nil
-  pointers.
+- A value or map key implementing `Dumper`, with a value or a pointer receiver,
+  prints its `Dump()` result verbatim, which is useful for redacting secrets.
+  `Dump` is not called on nil pointers, nor on fields inside a map key: give the
+  key type itself a `Dump` method if it holds a secret.
 - Scalars use `%#v`, so strings are quoted.
 
 ## Testing

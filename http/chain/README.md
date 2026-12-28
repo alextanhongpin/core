@@ -4,11 +4,11 @@ Compose middleware so the first one listed is the outermost.
 
 ```go
 h := chain.Handler(mux,
-	middleware.Recovery(logger), // runs first
-	middleware.Logger(logger),
+	middleware.Logger(logger),   // runs first, so that panics are logged as 500
+	middleware.Recovery(logger),
 	authMiddleware,              // runs last, right before mux
 )
-// same as: Recovery(Logger(authMiddleware(mux)))
+// same as: Logger(Recovery(authMiddleware(mux)))
 ```
 
 - `Handler(h, mws...)` takes `func(http.Handler) http.Handler` middleware.

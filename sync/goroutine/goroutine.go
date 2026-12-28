@@ -7,8 +7,9 @@ import (
 
 // Goroutine owns cancelable work. Its zero value is ready to use.
 // Start cancels previous work without waiting; callbacks may overlap.
-// Stop waits for all callbacks, which must cooperate with cancellation and
-// must not call Start or Stop on this instance while Stop is waiting.
+// Stop waits for all callbacks, which must cooperate with cancellation. A
+// callback must never call Stop on this instance, and must not call Start while
+// Stop is waiting: both deadlock.
 type Goroutine struct {
 	mu     sync.Mutex
 	cancel func()

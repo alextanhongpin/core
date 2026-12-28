@@ -33,10 +33,11 @@ different content.
    `ErrInvalidTimestamp`);
 2. rejects payloads older than `MaxAge` (default 5 minutes, negative
    disables) or more than a minute in the future (`ErrExpired`);
-3. reads at most `MaxBodySize` bytes (default 10 MiB, `ErrBodyTooLarge`) and
-   restores the body for the next handler;
+3. rejects a body over `MaxBodySize` without reading the rest of it (default
+   and maximum 10 MiB, `ErrBodyTooLarge`), and restores the body for the next
+   handler;
 4. accepts the request if any signature matches any secret, compared in
-   constant time (`ErrInvalidSignature` otherwise).
+   constant time (`ErrInvalidSignature` otherwise). Empty secrets never match.
 
 Failures go to `Config.ErrorHandler`; the default replies 413 for oversized
 bodies and 401 otherwise. Payload IDs are not remembered, so a captured

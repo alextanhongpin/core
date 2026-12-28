@@ -28,7 +28,7 @@ Go module that connects `golang.org/x/exp/event` to common backends: logs to `lo
 
 ## Side Effects
 
-- `NewTracer` replaces the global tracer provider and propagator, and exports spans over the network without TLS by default. Call the returned shutdown function. [tracer.go:initHTTPTracerProvider]
+- `NewTracer` replaces the global tracer provider and propagator, and exports spans over the network. It uses plain HTTP unless the `OTEL_EXPORTER_OTLP_*` variables configure the transport, for example with an `https://` endpoint. Call the returned shutdown function. [tracer.go:initHTTPTracerProvider] [tracer.go:otlpTransportFromEnv]
 - The Prometheus handler registers collectors on first use. `Close` unregisters only those it registered. [prometheus.go:PrometheusHandler.register] [prometheus.go:PrometheusHandler.Close]
 - The slog handler writes log records, and marks the current span as failed for error events. [slog.go:SlogHandler.Event] [slog.go:SlogHandler.logAttrs]
 

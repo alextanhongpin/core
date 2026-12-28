@@ -137,7 +137,8 @@ func Get(a any, pattern string) ([]any, error) {
 // produced by encoding/json, and calls fn for every value, children before
 // their parents and the root last. The value fn returns replaces the visited
 // value in place. Returning ErrDelete removes it, and ErrSkip stops the
-// traversal without an error. Changes made before an error are kept.
+// traversal without an error. Changes made before a stop are kept, except
+// deletions from an array that was still being visited.
 func Reviver(a any, fn func(path Path, value any) (any, error)) error {
 	var next func(Path, any) (any, error)
 	next = func(path Path, a any) (any, error) {

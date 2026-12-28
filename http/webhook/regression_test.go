@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/alextanhongpin/core/http/webhook"
@@ -80,3 +82,52 @@ func TestWebhookChecksHeadersBeforeBody(t *testing.T) {
 type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, errors.New("body must not be read") }
+
+func TestWebhookRejectsEmptySecret(t *testing.T) {
+	for _, secret := range [][]byte{nil, {}} {
+		p := webhook.NewPayload([]byte("body"))
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("body"))
+		p.SignRequest(r, secret)
+		err := webhook.Verify(r, webhook.DefaultConfig(secret))
+		if !errors.Is(err, webhook.ErrInvalidSignature) {
+			t.Errorf("secret %#v: got %v, want ErrInvalidSignature", secret, err)
+		}
+	}
+}
+
+type countingReader struct {
+	io.Reader
+	n int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.Reader.Read(p)
+	c.n += n
+	return n, err
+}
+
+func TestWebhookMaxBodySizeBoundsRead(t *testing.T) {
+	const limit = 1024
+	for _, size := range []int{limit, limit + 1, 1 << 20} {
+		body := strings.Repeat("x", size)
+		src := &countingReader{Reader: strings.NewReader(body)}
+		r := httptest.NewRequest(http.MethodPost, "/", nil)
+		webhook.NewPayload([]byte(body)).SignRequest(r, []byte("secret"))
+		r.Body = io.NopCloser(src)
+		r.ContentLength = -1 // chunked
+
+		cfg := webhook.DefaultConfig([]byte("secret"))
+		cfg.MaxBodySize = limit
+		err := webhook.Verify(r, cfg)
+		if tooLarge := size > limit; errors.Is(err, webhook.ErrBodyTooLarge) != tooLarge || (!tooLarge && err != nil) {
+			t.Errorf("size %d: got %v", size, err)
+		}
+		if src.n > limit+1 {
+			t.Errorf("size %d: read %d bytes, limit %d", size, src.n, limit)
+		}
+		got, err := io.ReadAll(r.Body)
+		if err != nil || string(got) != body {
+			t.Errorf("size %d: body not restored: %d bytes, %v", size, len(got), err)
+		}
+	}
+}

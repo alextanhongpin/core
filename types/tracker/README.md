@@ -79,8 +79,9 @@ func NewNoop() *Noop // same methods, logs nothing
   `Done`, so `defer t.Done(...)` plus `return t.Error(err)` logs one outcome.
   `Error` and `Errorf` log on every call and return the error; `Error(nil)`
   logs nothing and returns nil.
-- Every record uses the tracker's context (for context-aware handlers) and the
-  source location of the code that called the tracker method. With
+- Every record uses the tracker's context (for context-aware handlers), except
+  that `Log` uses the one passed to it. It also has the source location of the
+  code that called the tracker method. With
   `defer t.Done(...)`, that location is where the deferred call runs.
 - `Log` takes an explicit `runtime.Callers` depth: 2 is the caller of `Log`.
 - `SetAttrs` adds attributes to all later records. It is not safe to call

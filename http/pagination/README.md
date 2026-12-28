@@ -7,6 +7,13 @@ cursor, err := pagination.CursorFromString(q.Get("after"), q.Get("before"), q.Ge
 if err == nil {
 	err = cursor.Validate(100)
 }
+// CursorFromString keeps the values as sent, so decode the one you were given.
+if err == nil && cursor.After != "" {
+	cursor.After, err = pagination.DecodeCursor[string](cursor.After)
+}
+if err == nil && cursor.Before != "" {
+	cursor.Before, err = pagination.DecodeCursor[string](cursor.Before)
+}
 if err != nil { /* 400 */ }
 
 // Forward:  WHERE id > $after  ORDER BY id ASC  LIMIT cursor.Limit()

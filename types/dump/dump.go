@@ -11,7 +11,10 @@ import (
 	"strings"
 )
 
-// Dumper lets a type replace its own output, for example to redact secrets.
+// Dumper lets a type replace its own output, for example to redact secrets. It
+// applies to values and map keys, with either a value or a pointer receiver.
+// It does not apply to fields inside a map key: give the key type itself a Dump
+// method if it holds a secret.
 type Dumper interface {
 	Dump() string
 }
@@ -64,17 +67,9 @@ func printRecursive(w io.Writer, v reflect.Value, indent int, visited map[visit]
 	}
 
 	// Check if the value implements the Dumper interface
-	if v.CanInterface() {
-		if dumper, ok := v.Interface().(Dumper); ok {
-			fmt.Fprint(w, dumper.Dump())
-			return
-		}
-	}
-	if v.CanAddr() && v.Addr().CanInterface() {
-		if dumper, ok := v.Addr().Interface().(Dumper); ok {
-			fmt.Fprint(w, dumper.Dump())
-			return
-		}
+	if dumper, ok := asDumper(v); ok {
+		fmt.Fprint(w, dumper.Dump())
+		return
 	}
 
 	// Handle pointer types and detect cycles
@@ -185,7 +180,7 @@ func printRecursive(w io.Writer, v reflect.Value, indent int, visited map[visit]
 			// Leave the keys slice in its random, unspecified reflection order.
 		}
 		for _, key := range keys {
-			fmt.Fprintf(w, "%s  %#v: ", pad, key.Interface())
+			fmt.Fprintf(w, "%s  %s: ", pad, formatKey(key))
 			printRecursive(w, v.MapIndex(key), indent+1, visited)
 			fmt.Fprintln(w, ",")
 		}
@@ -195,6 +190,45 @@ func printRecursive(w io.Writer, v reflect.Value, indent int, visited map[visit]
 		fmt.Fprintf(w, "%#v", v.Interface())
 	}
 }
+
+// asDumper returns v as a Dumper, whether Dump has a value or a pointer
+// receiver. v must not be a nil pointer or interface.
+func asDumper(v reflect.Value) (Dumper, bool) {
+	if !v.CanInterface() {
+		return nil, false
+	}
+	if dumper, ok := v.Interface().(Dumper); ok {
+		return dumper, true
+	}
+	if !reflect.PointerTo(v.Type()).Implements(dumperType) {
+		return nil, false
+	}
+	if !v.CanAddr() {
+		// Values passed by copy, map values and map keys have no address.
+		p := reflect.New(v.Type())
+		p.Elem().Set(v)
+		v = p.Elem()
+	}
+	dumper, ok := v.Addr().Interface().(Dumper)
+	return dumper, ok
+}
+
+func formatKey(key reflect.Value) string {
+	if key.Kind() == reflect.Interface {
+		key = key.Elem()
+	}
+	if !key.IsValid() {
+		return "<nil>"
+	}
+	if key.Kind() != reflect.Pointer || !key.IsNil() {
+		if dumper, ok := asDumper(key); ok {
+			return dumper.Dump()
+		}
+	}
+	return fmt.Sprintf("%#v", key.Interface())
+}
+
+var dumperType = reflect.TypeFor[Dumper]()
 
 var re = regexp.MustCompile(`·\d+`)
 

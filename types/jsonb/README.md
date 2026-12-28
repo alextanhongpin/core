@@ -83,12 +83,14 @@ func (p Path) Base() (string, bool)
   replaced with a shorter copy). Deleting the root or an element of a root
   array returns an error wrapping `ErrDelete` and leaves that array unchanged.
 - `ErrSkip` stops the traversal and `Reviver` returns nil. Any other error
-  stops the traversal and is returned. Changes made before a stop are kept.
+  stops the traversal and is returned. Changes made before a stop are kept,
+  except deletions from an array that was still being visited.
 - `Set` only replaces existing values, and only with a value of the same Go
   type; otherwise it returns an error wrapping `ErrType`. Decoded JSON
   numbers are `float64`, so set `2.0`, not `2`.
 - JSON `null` values are preserved unless deleted.
 - Values are mutated in place; not safe for concurrent use on the same data.
+  That includes `Get`, which writes every element back unchanged.
 
 ## Testing
 
