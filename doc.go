@@ -53,6 +53,9 @@
 //   - https://pkg.go.dev/github.com/alextanhongpin/core/metrics
 //   - https://pkg.go.dev/github.com/alextanhongpin/core/telemetry
 //
+// Settings from YAML files for each environment, and environment variables:
+// https://pkg.go.dev/github.com/alextanhongpin/core/config
+//
 // YAML loading with includes and merges:
 // https://pkg.go.dev/github.com/alextanhongpin/core/codec/yaml
 //

@@ -13,6 +13,7 @@ Each `EGM.md` is a contract for one directory: what it exposes, what must stay t
 ## Subdirectories & System Boundaries
 - ab: [ab/EGM.md](./ab/EGM.md) - A/B rollouts, conversion tests, weighted experiments and multi-armed bandits, held in memory.
 - codec: [codec/EGM.md](./codec/EGM.md) - Encoding and decoding: YAML with includes and merges.
+- config: [config/EGM.md](./config/EGM.md) - Loads settings from YAML files for each environment and from environment variables, and checks them.
 - crypto: [crypto/EGM.md](./crypto/EGM.md) - Quantum-safe public-key encryption.
 - dsync: [dsync/EGM.md](./dsync/EGM.md) - Coordination between processes through Redis: locks, rate limits, idempotency, circuit breaker, kill switch, cache, channel and singleflight.
 - http: [http/EGM.md](./http/EGM.md) - `net/http` building blocks: authentication, middleware, requests, responses, caching, health checks and server lifecycle.
