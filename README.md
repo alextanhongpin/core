@@ -89,6 +89,7 @@ func main() {
 | Coordinate replicas using Redis | [dsync](dsync/) |
 | Flag unusual request volumes or user actions in fixed memory | [types/anomaly](types/anomaly/) |
 | Transform, filter, or group slices | [types/list](types/list/) |
+| Load settings from a YAML file per environment and environment variables | [config](config/) |
 | Encrypt data so it stays safe against quantum computers | [crypto/pqc](crypto/pqc/) |
 | Fetch, validate, and standardize images, audio, and documents | [media](media/) |
 
@@ -174,6 +175,9 @@ are safe to repeat.
 
 ### media
 - Image, audio, document, and text retrieval, format detection, policy validation, normalization (image resizing, WAV conversion), and text extraction.
+
+### config
+- Strict settings from `config.yaml`, a file for each environment, and environment variables that win over both. Secrets come only from variables.
 
 ### codec/yaml
 - YAML loading with `!include` and `!merge`, confined to the root directory.
