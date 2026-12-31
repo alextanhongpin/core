@@ -65,6 +65,11 @@
 // Quantum-safe public-key encryption:
 // https://pkg.go.dev/github.com/alextanhongpin/core/crypto/pqc
 //
+// Passkey login and password hashing:
+//
+//   - https://pkg.go.dev/github.com/alextanhongpin/core/security/passkey
+//   - https://pkg.go.dev/github.com/alextanhongpin/core/security/password
+//
 // Image, audio, and document retrieval, validation, and normalization:
 // https://pkg.go.dev/github.com/alextanhongpin/core/media
 package core

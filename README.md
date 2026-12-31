@@ -91,6 +91,8 @@ func main() {
 | Transform, filter, or group slices | [types/list](types/list/) |
 | Load settings from a YAML file per environment and environment variables | [config](config/) |
 | Encrypt data so it stays safe against quantum computers | [crypto/pqc](crypto/pqc/) |
+| Let users log in with passkeys | [security/passkey](security/passkey/) |
+| Hash and verify passwords | [security/password](security/password/) |
 | Fetch, validate, and standardize images, audio, and documents | [media](media/) |
 
 ## Errors and pitfalls
@@ -172,6 +174,12 @@ are safe to repeat.
 
 ### crypto/pqc
 - Hybrid ML-KEM-768 + X25519 public-key encryption (HPKE) with self-describing envelopes and key rotation.
+
+### security/passkey
+- Passkey (WebAuthn) registration and login, with optional HTTP endpoints and a browser client.
+
+### security/password
+- Argon2id password hashing, with cost upgrades and migration from bcrypt.
 
 ### media
 - Image, audio, document, and text retrieval, format detection, policy validation, normalization (image resizing, WAV conversion), and text extraction.

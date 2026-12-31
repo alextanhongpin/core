@@ -19,6 +19,7 @@ Each `EGM.md` is a contract for one directory: what it exposes, what must stay t
 - http: [http/EGM.md](./http/EGM.md) - `net/http` building blocks: authentication, middleware, requests, responses, caching, health checks and server lifecycle.
 - media: [media/EGM.md](./media/EGM.md) - Loads, identifies, validates and converts images, audio, documents and text.
 - metrics: [metrics/EGM.md](./metrics/EGM.md) - Prometheus and expvar metrics, and a request tracker in Redis.
+- security: [security/EGM.md](./security/EGM.md) - Passkey login and password hashing.
 - sync: [sync/EGM.md](./sync/EGM.md) - Concurrency and resilience within one process: retry, throttle, rate limit, circuit breaker, pipelines and more.
 - telemetry: [telemetry/EGM.md](./telemetry/EGM.md) - Sends events to slog, OpenTelemetry and Prometheus, and adds tracing to HTTP and databases.
 - text: [text/EGM.md](./text/EGM.md) - Document formats: MHTML web archives.
