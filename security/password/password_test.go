@@ -12,9 +12,9 @@ import (
 // cheap keeps the tests fast.
 var cheap = password.Params{Memory: 64, Time: 1, Threads: 1}
 
-func newHasher(t testing.TB, p password.Params) *password.Hasher {
+func newHasher(t testing.TB, p password.Params) password.Hasher {
 	t.Helper()
-	h, err := password.New(p)
+	h, err := password.NewArgon2id(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,20 +30,20 @@ func wantErr(t *testing.T, err, want error) {
 
 func TestHashAndVerify(t *testing.T) {
 	h := newHasher(t, password.DefaultParams())
-	a, err := h.Hash("correct horse")
+	a, err := h.Hash(t.Context(), "correct horse")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(a, "$argon2id$v=19$m=65536,t=3,p=4$") {
 		t.Fatalf("hash = %s", a)
 	}
-	if err := h.Verify(a, "correct horse"); err != nil {
+	if err := h.Verify(t.Context(), a, "correct horse"); err != nil {
 		t.Fatal(err)
 	}
-	wantErr(t, h.Verify(a, "correct horse "), password.ErrMismatch)
-	wantErr(t, h.Verify(a, ""), password.ErrMismatch)
+	wantErr(t, h.Verify(t.Context(), a, "correct horse "), password.ErrMismatch)
+	wantErr(t, h.Verify(t.Context(), a, ""), password.ErrMismatch)
 
-	b, _ := h.Hash("correct horse")
+	b, _ := h.Hash(t.Context(), "correct horse")
 	if a == b {
 		t.Fatal("the salt is not random")
 	}
@@ -54,34 +54,34 @@ func TestHashAndVerify(t *testing.T) {
 func TestReferenceHash(t *testing.T) {
 	const stored = "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc"
 	h := newHasher(t, cheap)
-	if err := h.Verify(stored, "password"); err != nil {
+	if err := h.Verify(t.Context(), stored, "password"); err != nil {
 		t.Fatal(err)
 	}
-	wantErr(t, h.Verify(stored, "Password"), password.ErrMismatch)
+	wantErr(t, h.Verify(t.Context(), stored, "Password"), password.ErrMismatch)
 }
 
 func TestLongPassword(t *testing.T) {
 	h := newHasher(t, cheap)
 	long := strings.Repeat("x", 100)
-	stored, err := h.Hash(long + "a")
+	stored, err := h.Hash(t.Context(), long+"a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantErr(t, h.Verify(stored, long+"b"), password.ErrMismatch)
+	wantErr(t, h.Verify(t.Context(), stored, long+"b"), password.ErrMismatch)
 }
 
 func TestEmptyPassword(t *testing.T) {
-	_, err := newHasher(t, cheap).Hash("")
+	_, err := newHasher(t, cheap).Hash(t.Context(), "")
 	wantErr(t, err, password.ErrEmpty)
 }
 
 func TestMissingHash(t *testing.T) {
-	wantErr(t, newHasher(t, cheap).Verify("", "password"), password.ErrMismatch)
+	wantErr(t, newHasher(t, cheap).Verify(t.Context(), "", "password"), password.ErrMismatch)
 }
 
 func TestNeedsRehash(t *testing.T) {
 	old := newHasher(t, cheap)
-	stored, _ := old.Hash("password")
+	stored, _ := old.Hash(t.Context(), "password")
 	if old.NeedsRehash(stored) {
 		t.Error("a current hash needs a rehash")
 	}
@@ -89,7 +89,7 @@ func TestNeedsRehash(t *testing.T) {
 	stronger := cheap
 	stronger.Time++
 	next := newHasher(t, stronger)
-	if err := next.Verify(stored, "password"); err != nil {
+	if err := next.Verify(t.Context(), stored, "password"); err != nil {
 		t.Fatalf("old hash no longer verifies: %v", err)
 	}
 	if !next.NeedsRehash(stored) {
@@ -104,11 +104,11 @@ func TestBcrypt(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := string(b)
-	if err := h.Verify(stored, "password"); err != nil {
+	if err := h.Verify(t.Context(), stored, "password"); err != nil {
 		t.Fatal(err)
 	}
-	wantErr(t, h.Verify(stored, "wrong"), password.ErrMismatch)
-	wantErr(t, h.Verify("$2a$10$short", "password"), password.ErrInvalidHash)
+	wantErr(t, h.Verify(t.Context(), stored, "wrong"), password.ErrMismatch)
+	wantErr(t, h.Verify(t.Context(), "$2a$10$short", "password"), password.ErrInvalidHash)
 	if !h.NeedsRehash(stored) {
 		t.Error("a bcrypt hash does not need a rehash")
 	}
@@ -133,7 +133,7 @@ func TestInvalidHash(t *testing.T) {
 		"missing fields": "$argon2id$v=19$m=64,t=1,p=1$" + salt,
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := h.Verify(stored, "password")
+			err := h.Verify(t.Context(), stored, "password")
 			wantErr(t, err, password.ErrInvalidHash)
 			if strings.Contains(err.Error(), key) {
 				t.Error("the error contains the hash")
@@ -153,7 +153,7 @@ func TestInvalidParams(t *testing.T) {
 		{Memory: 8, Time: 1, Threads: 4},
 		{Memory: 1<<20 + 1, Time: 1, Threads: 1},
 	} {
-		if _, err := password.New(p); err == nil {
+		if _, err := password.NewArgon2id(p); err == nil {
 			t.Errorf("%+v was accepted", p)
 		}
 	}
@@ -162,7 +162,7 @@ func TestInvalidParams(t *testing.T) {
 func BenchmarkHash(b *testing.B) {
 	h := newHasher(b, password.DefaultParams())
 	for b.Loop() {
-		if _, err := h.Hash("correct horse"); err != nil {
+		if _, err := h.Hash(b.Context(), "correct horse"); err != nil {
 			b.Fatal(err)
 		}
 	}

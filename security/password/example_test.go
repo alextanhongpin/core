@@ -1,6 +1,7 @@
 package password_test
 
 import (
+	"context"
 	"fmt"
 	"log"
 
@@ -8,20 +9,21 @@ import (
 )
 
 func Example() {
-	hasher, err := password.New(password.DefaultParams())
+	ctx := context.Background()
+	hasher, err := password.NewArgon2id(password.DefaultParams())
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	// Sign up: store the hash.
-	stored, err := hasher.Hash("correct horse battery staple")
+	stored, err := hasher.Hash(ctx, "correct horse battery staple")
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	// Log in.
-	fmt.Println(hasher.Verify(stored, "correct horse battery staple"))
-	fmt.Println(hasher.Verify(stored, "guess"))
+	fmt.Println(hasher.Verify(ctx, stored, "correct horse battery staple"))
+	fmt.Println(hasher.Verify(ctx, stored, "guess"))
 	fmt.Println(hasher.NeedsRehash(stored))
 	// Output:
 	// <nil>

@@ -7,6 +7,7 @@
 package password
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -68,20 +69,36 @@ func (p Params) validate() error {
 	return nil
 }
 
-// Hasher hashes and verifies passwords. It is safe for concurrent use.
-type Hasher struct {
+// Hasher hashes and verifies passwords. Depend on it instead of *Argon2id, so
+// that decorators such as Throttle and RateLimit can be added.
+type Hasher interface {
+	// Hash returns a new hash of password for storage.
+	Hash(ctx context.Context, password string) (string, error)
+	// Verify returns nil if password matches the stored hash, and ErrMismatch
+	// if it does not. Any other error means that the password was not checked.
+	Verify(ctx context.Context, stored, password string) error
+	// NeedsRehash reports whether stored should be replaced by a new Hash
+	// after a successful Verify.
+	NeedsRehash(stored string) bool
+}
+
+var _ Hasher = (*Argon2id)(nil)
+
+// Argon2id is the Hasher that does the work. It is safe for concurrent use. A
+// hash that has begun does not stop when its context is cancelled.
+type Argon2id struct {
 	params Params
 	dummy  hash
 }
 
-// New returns a Hasher that creates hashes with the given cost.
-func New(params Params) (*Hasher, error) {
+// NewArgon2id returns a Hasher that creates hashes with the given cost.
+func NewArgon2id(params Params) (*Argon2id, error) {
 	if err := params.validate(); err != nil {
 		return nil, fmt.Errorf("password: %w", err)
 	}
 
 	// The key is random, so no known password matches it.
-	return &Hasher{params: params, dummy: hash{
+	return &Argon2id{params: params, dummy: hash{
 		params: params,
 		salt:   randomBytes(saltSize),
 		key:    randomBytes(keySize),
@@ -89,7 +106,10 @@ func New(params Params) (*Hasher, error) {
 }
 
 // Hash returns a new hash of password with a random salt, for storage.
-func (h *Hasher) Hash(password string) (string, error) {
+func (h *Argon2id) Hash(ctx context.Context, password string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if password == "" {
 		return "", ErrEmpty
 	}
@@ -106,7 +126,10 @@ func (h *Hasher) Hash(password string) (string, error) {
 // If the account does not exist or has no password, pass an empty stored hash.
 // Verify then does the same work and returns ErrMismatch, so the response time
 // does not reveal which accounts exist.
-func (h *Hasher) Verify(stored, password string) error {
+func (h *Argon2id) Verify(ctx context.Context, stored, password string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if stored == "" {
 		h.dummy.matches(password)
 		return ErrMismatch
@@ -138,7 +161,7 @@ func (h *Hasher) Verify(stored, password string) error {
 // NeedsRehash reports whether stored was not made with the current algorithm
 // and cost. Call it after a successful Verify, while the password is at hand,
 // and store a new Hash if it returns true.
-func (h *Hasher) NeedsRehash(stored string) bool {
+func (h *Argon2id) NeedsRehash(stored string) bool {
 	v, err := parse(stored)
 
 	return err != nil || v.params != h.params || len(v.salt) != saltSize || len(v.key) != keySize
