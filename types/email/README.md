@@ -62,7 +62,7 @@ func IsBusinessEmail(s string) bool
 
 - `IsValid` accepts quoted local parts and internationalized characters, and
   requires a domain with at least one dot. `IsValidBasic` accepts only
-  `[A-Za-z0-9._%+-]@[A-Za-z0-9.-].[A-Za-z]{2,}`.
+  `[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`.
 - Both validators reject control characters, including line breaks and tabs.
 - Neither validator checks DNS, MX records, or mailbox existence.
 - `Normalize` lowercases the whole address. Most providers treat the local part

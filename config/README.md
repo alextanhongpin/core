@@ -48,6 +48,7 @@ The later one wins:
 
 1. `config.yaml`, which must have every setting.
 2. `config.<APP_ENV>.yaml`. Without `APP_ENV`, `Loader.Default` names the environment.
+   The file must exist. Leave it empty if nothing is different.
    `Loader.Selector` is for another variable than `APP_ENV`.
 3. The environment variable of the tag `env`.
 

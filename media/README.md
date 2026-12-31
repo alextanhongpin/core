@@ -98,7 +98,8 @@ a `*StatusError`.
   headers can misstate a duration. `NormalizeAudio` enforces its own
   `MaxDuration` on the decoded samples.
 - Default limits: 1 hour for `NormalizeAudio`, 50 million pixels for
-  `NormalizeImage`, and 10 MiB of text for `ExtractText`. Beyond them you get
+  `NormalizeImage`, and 10 MiB of text for `ExtractText`. DOCX, PPTX and XLSX
+  files may expand to 64 MiB, which can't be changed. Beyond these limits you get
   `ErrTooLarge`.
 - The default HTTP client connects directly, ignoring `HTTP_PROXY` and similar
   variables, and gives up after 30 seconds.

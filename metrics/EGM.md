@@ -29,6 +29,7 @@ Go module for measuring HTTP services. It offers Prometheus collectors with a mi
 - The middlewares and `REDTracker.Done` update process-wide collectors or counters. [metrics.go:RequestDurationHandler] [metrics.go:REDTracker.Done] [handlers.go:CounterHandler]
 - `Tracker.Record` writes to Redis. Keys start with the tracker name, are created on first use and never expire. [tracker.go:Tracker.Record] [tracker.go:createOnMissing]
 - `TrackerHandler` writes to Redis after the wrapped handler returns, before the request ends. Failures are logged, not sent to the client. [handlers.go:TrackerHandler]
+- `TrackerStatsHandler` reads from Redis. It logs a failure to `slog.Default` and answers a generic 500; a malformed `at` gives 400. [handlers.go:TrackerStatsHandler]
 
 ## Verification
 

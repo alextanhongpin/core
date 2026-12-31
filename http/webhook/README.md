@@ -30,7 +30,7 @@ different content.
 `Verify(r, config)` (used by `Handler` / `HandlerWithConfig`):
 
 1. requires the ID, timestamp and signature headers (`ErrMissingHeader`,
-   `ErrInvalidTimestamp`);
+   `ErrInvalidTimestamp`), and an ID without a dot (`ErrInvalidID`);
 2. rejects payloads older than `MaxAge` (default 5 minutes, negative
    disables) or more than a minute in the future (`ErrExpired`);
 3. rejects a body over `MaxBodySize` without reading the rest of it (default
