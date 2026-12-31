@@ -13,6 +13,7 @@ See the [README](./README.md) for examples.
 
 ## Invariants
 - Addresses longer than 254 bytes are invalid. [email.go:IsValid] [email.go:IsValidBasic]
+- Control characters are invalid, even in a quoted local part, so a valid address cannot inject mail headers. [email.go:IsValid]
 - Validators do not trim or lowercase; call `Normalize` first when needed. [email.go:IsValid] [email.go:Normalize]
 - Splitting uses the last `@`, because a quoted local part may contain one. [email.go:split]
 - `Domain`, `LocalPart` and `IsBusinessEmail` do not validate their input. [email.go:Domain] [email.go:LocalPart] [email.go:IsBusinessEmail]

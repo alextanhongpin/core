@@ -17,7 +17,7 @@ payload.SignRequest(req, newSecret) // one X-Webhook-Signature per secret
 
 | Header | Value |
 | --- | --- |
-| `X-Webhook-Id` | Payload ID (random UUID from `NewPayload`). |
+| `X-Webhook-Id` | Payload ID (random UUID from `NewPayload`). IDs with a dot are rejected. |
 | `X-Webhook-Timestamp` | Send time, Unix nanoseconds. |
 | `X-Webhook-Signature` | base64url HMAC-SHA256 of `<id>.<timestamp>.<body>`; may repeat. |
 

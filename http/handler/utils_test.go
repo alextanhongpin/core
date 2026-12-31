@@ -518,12 +518,13 @@ func TestBaseHandler_ParseSortParams(t *testing.T) {
 			},
 		},
 		{
-			name:          "no allowed fields restriction",
+			// Regression: without a list, the raw parameter was returned.
+			name:          "no allowed fields",
 			url:           "/test?sort=custom_field&order=desc",
 			defaultSortBy: "created_at",
 			allowedFields: nil,
 			want: handler.SortParams{
-				SortBy: "custom_field",
+				SortBy: "created_at",
 				Order:  "desc",
 			},
 		},

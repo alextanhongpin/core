@@ -19,6 +19,7 @@ See the [README](./README.md) for examples.
 - Each encryption uses a new random nonce, stored at the front of the ciphertext; changing this layout breaks existing data. [aes_gcm.go:EncryptWithAAD] [aes_gcm.go:DecryptWithAAD]
 - Decryption needs the same key and the same extra data; a mismatch returns `ErrDecryptionFailed`. [aes_gcm.go:DecryptWithAAD]
 - Signatures are compared in constant time; do not compare them with `==`. [safe.go:VerifySignature]
+- Verification always fails for an empty secret, which anyone could sign with. [safe.go:VerifySignature]
 - Base64 text uses the URL-safe alphabet with padding. [safe.go:SecretString] [aes_gcm.go:EncryptString]
 
 ## Side Effects

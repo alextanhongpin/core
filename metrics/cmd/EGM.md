@@ -11,12 +11,12 @@ A runnable example of the [metrics](../EGM.md) `Tracker`. It serves a hello page
 
 ## Invariants
 
-- The Redis address (`localhost:6379`) and listen address (`:8080`) are fixed in code. [main.go:client] [main.go:main]
+- The Redis address (`localhost:6379`) and listen address (`localhost:8080`) are fixed in code. [main.go:client] [main.go:main]
 - Users are identified by `RemoteAddr`, which includes the port, so unique counts are only illustrative. [main.go:main]
 
 ## Side Effects
 
-- Listens on port 8080 and reads and writes Redis. [main.go:main] [main.go:client]
+- Listens on port 8080 of localhost only and reads and writes Redis. [main.go:main] [main.go:client]
 - Publishes the expvar variable `stats`, which queries Redis each time it is read. [main.go:main]
 - Writes JSON logs to standard output and exits with status 1 if the server stops. [main.go:main]
 

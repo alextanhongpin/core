@@ -94,12 +94,13 @@ func SignatureHex(secret, data []byte) string {
 
 // VerifySignature verifies a HMAC-SHA256 signature against the given data and secret.
 // This function uses constant-time comparison to prevent timing attacks.
+// It is always false for an empty secret, which anyone could sign with.
 //
 // Example:
 //
 //	valid := safe.VerifySignature(secret, data, signature)
 func VerifySignature(secret, data, signature []byte) bool {
-	return hmac.Equal(signature, Signature(secret, data))
+	return len(secret) > 0 && hmac.Equal(signature, Signature(secret, data))
 }
 
 // VerifySignatureString verifies a base64-encoded HMAC-SHA256 signature.

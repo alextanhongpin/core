@@ -11,10 +11,11 @@ Usage examples: [README.md](./README.md).
 - `Verify(r, Config)`: checks a request without the middleware. [webhook.go:Verify]
 - `Payload`, `NewPayload(body)` and `NewPayloadFromRequest(r)`. [webhook.go:Payload] [webhook.go:NewPayload] [webhook.go:NewPayloadFromRequest]
 - `Payload.SignRequest`, `Payload.Sign` and `Payload.Verify`. [webhook.go:Payload.SignRequest] [webhook.go:Payload.Sign] [webhook.go:Payload.Verify]
-- Errors `ErrMissingHeader`, `ErrInvalidTimestamp`, `ErrExpired`, `ErrInvalidSignature` and `ErrBodyTooLarge`. [webhook.go:ErrMissingHeader] [webhook.go:ErrInvalidTimestamp] [webhook.go:ErrExpired] [webhook.go:ErrInvalidSignature] [webhook.go:ErrBodyTooLarge]
+- Errors `ErrMissingHeader`, `ErrInvalidID`, `ErrInvalidTimestamp`, `ErrExpired`, `ErrInvalidSignature` and `ErrBodyTooLarge`. [webhook.go:ErrMissingHeader] [webhook.go:ErrInvalidTimestamp] [webhook.go:ErrExpired] [webhook.go:ErrInvalidSignature] [webhook.go:ErrBodyTooLarge]
 
 ## Invariants
 - The signature covers `<id>.<unix-nano timestamp>.<body>`, and is compared in constant time. [webhook.go:Payload.Sign] [webhook.go:Payload.Verify]
+- An ID must not contain a dot, because the signed text would then be ambiguous and match other fields. [webhook.go:parseHeaders] [webhook.go:ErrInvalidID]
 - Any configured secret may match any signature header, which allows key rotation. Empty secrets never match, so with no usable secret every request is rejected. [webhook.go:Verify] [webhook.go:Payload.Verify]
 - Payloads older than `MaxAge` or more than a minute in the future are rejected; a negative `MaxAge` turns off both checks. [webhook.go:Verify]
 - Replays within `MaxAge` are not detected, so remove duplicates by `X-Webhook-Id` if that matters. [webhook.go:HandlerWithConfig]

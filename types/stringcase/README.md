@@ -92,7 +92,8 @@ The package-level functions use `DefaultInitialisms`.
 - Camel keeps the first word lowercase, including an initialism
   (`ids_count` becomes `idsCount`).
 - Splitting tries every initialism at each step, so cost grows with the
-  number of initialisms and their occurrences in a word; keep lists short.
+  number of initialisms and with the square of their occurrences in a word.
+  Limit the length of untrusted input.
 - Functions and `Tokenizer` methods are safe for concurrent use.
 
 ## Testing

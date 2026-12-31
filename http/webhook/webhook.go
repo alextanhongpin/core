@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/alextanhongpin/core/http/request"
@@ -26,6 +27,7 @@ import (
 // Verification errors. Verify wraps one of these.
 var (
 	ErrMissingHeader    = errors.New("webhook: missing header")
+	ErrInvalidID        = errors.New("webhook: invalid ID")
 	ErrInvalidTimestamp = errors.New("webhook: invalid timestamp")
 	ErrExpired          = errors.New("webhook: payload outside the accepted age")
 	ErrInvalidSignature = errors.New("webhook: invalid signature")
@@ -174,6 +176,12 @@ func parseHeaders(r *http.Request) (string, time.Time, error) {
 		return "", time.Time{}, fmt.Errorf("%w: X-Webhook-Id", ErrMissingHeader)
 	}
 
+	// The signed text separates its fields with dots. With a dot in the ID, the
+	// same signature would also match other fields.
+	if strings.Contains(id, ".") {
+		return "", time.Time{}, fmt.Errorf("%w: contains a dot", ErrInvalidID)
+	}
+
 	ts := r.Header.Get("X-Webhook-Timestamp")
 	if ts == "" {
 		return "", time.Time{}, fmt.Errorf("%w: X-Webhook-Timestamp", ErrMissingHeader)
@@ -189,6 +197,8 @@ func parseHeaders(r *http.Request) (string, time.Time, error) {
 
 // Payload is a webhook message and the metadata covered by its signature.
 type Payload struct {
+	// ID identifies the message. It must not contain a dot: requests with such
+	// an ID fail verification with ErrInvalidID.
 	ID   string
 	At   time.Time
 	Body []byte

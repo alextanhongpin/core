@@ -218,7 +218,7 @@ func TestDatabaseCheck(t *testing.T) {
 			t.Errorf("Expected status unhealthy, got %s", check.Status)
 		}
 
-		if check.Message != "Database connection failed: connection refused" {
+		if check.Message != "Database connection failed" {
 			t.Errorf("Unexpected message: %s", check.Message)
 		}
 	})
@@ -262,6 +262,11 @@ func TestHTTPCheck(t *testing.T) {
 	t.Run("unreachable HTTP service", func(t *testing.T) {
 		checker := health.HTTPCheck("http://localhost:99999", 100*time.Millisecond)
 		check := checker()
+
+		// Regression: the message contained the URL of the dependency.
+		if check.Message != "HTTP check failed" {
+			t.Errorf("Unexpected message: %s", check.Message)
+		}
 
 		if check.Status != health.StatusUnhealthy {
 			t.Errorf("Expected status unhealthy, got %s", check.Status)

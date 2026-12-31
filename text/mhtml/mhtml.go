@@ -1,6 +1,7 @@
 package mhtml
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/base64"
 	"errors"
@@ -13,6 +14,15 @@ import (
 	"slices"
 	"strings"
 	"time"
+)
+
+// ErrTooLarge is returned by Read when inlining would expand the archive beyond
+// 64 MiB plus 8 times the size of its decoded parts.
+var ErrTooLarge = errors.New("mhtml: inlined document is too large")
+
+const (
+	baseOutput   = 64 << 20
+	outputFactor = 8
 )
 
 // part is one MIME body part of the archive.
@@ -93,7 +103,11 @@ func Read(r io.Reader, body bool) ([]byte, *Metadata, error) {
 		return nil, nil, fmt.Errorf("root part is %s, not text/html", parts[root].contentType)
 	}
 
-	return inline(parts, root), md, nil
+	html, err := inline(parts, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	return html, md, nil
 }
 
 // readParts decodes every part and returns the index of the root part.
@@ -155,8 +169,13 @@ func readParts(mr *multipart.Reader, start string) ([]*part, int, error) {
 
 // inline returns the root document with references to the other parts
 // replaced by data: URIs. Resources are first inlined into frames, then
-// resources and frames into the root.
-func inline(parts []*part, root int) []byte {
+// resources and frames into the root. A part is copied once per reference, so
+// the total output is limited.
+func inline(parts []*part, root int) ([]byte, error) {
+	left := baseOutput
+	for _, p := range parts {
+		left += outputFactor * len(p.data)
+	}
 	var resources, frames []*part
 	for i, p := range parts {
 		switch {
@@ -170,9 +189,45 @@ func inline(parts []*part, root int) []byte {
 
 	resolve := replacer(resources)
 	for _, f := range frames {
-		f.data = []byte(resolve.Replace(string(f.data)))
+		data, err := replace(resolve, f.data, &left)
+		if err != nil {
+			return nil, err
+		}
+		f.data = data
 	}
-	return []byte(replacer(append(resources, frames...)).Replace(string(parts[root].data)))
+	return replace(replacer(append(resources, frames...)), parts[root].data, &left)
+}
+
+// replace applies r to data and subtracts the output size from left. It stops
+// with ErrTooLarge when left runs out.
+func replace(r *strings.Replacer, data []byte, left *int) ([]byte, error) {
+	w := &limitedWriter{left: left}
+	if _, err := r.WriteString(w, string(data)); err != nil {
+		return nil, err
+	}
+	return w.buf.Bytes(), nil
+}
+
+type limitedWriter struct {
+	buf  bytes.Buffer
+	left *int
+}
+
+func (w *limitedWriter) Write(b []byte) (int, error) {
+	if len(b) > *w.left {
+		return 0, ErrTooLarge
+	}
+	*w.left -= len(b)
+	return w.buf.Write(b)
+}
+
+// WriteString lets strings.Replacer write each replacement without copying it.
+func (w *limitedWriter) WriteString(s string) (int, error) {
+	if len(s) > *w.left {
+		return 0, ErrTooLarge
+	}
+	*w.left -= len(s)
+	return w.buf.WriteString(s)
 }
 
 // replacer maps each reference to its part's data: URI. Longer references

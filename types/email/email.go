@@ -5,6 +5,7 @@ package email
 import (
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // Comprehensive email validation pattern following RFC 5322 specification
@@ -14,9 +15,14 @@ var comprehensivePattern = regexp.MustCompile("^(?:(?:(?:(?:[a-zA-Z]|\\d|[!#\\$%
 var basicPattern = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
 
 // IsValid validates an email address using the comprehensive RFC 5322 pattern.
-// This is the default validation method and handles most edge cases.
+// This is the default validation method and handles most edge cases. Control
+// characters are rejected even where RFC 5322 allows them in a quoted local
+// part, because a line break there could inject mail headers.
 func IsValid(s string) bool {
 	if len(s) > 254 { // RFC 5321 limit
+		return false
+	}
+	if strings.ContainsFunc(s, unicode.IsControl) {
 		return false
 	}
 	return comprehensivePattern.MatchString(s)

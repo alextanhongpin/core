@@ -22,7 +22,7 @@ Usage examples: [README.md](./README.md).
 ## Side Effects
 - Runs each checker in its own goroutine. [health.go:Handler.Ready]
 - `HTTPCheck` sends a GET request to the given URL. [health.go:HTTPCheck]
-- Check messages in the response can include dependency error text. [health.go:DatabaseCheck] [health.go:HTTPCheck]
+- `DatabaseCheck` and `HTTPCheck` log dependency errors to `slog.Default`; the response has only a generic message. [health.go:DatabaseCheck] [health.go:HTTPCheck]
 
 ## Verification
 - Run from the `http` directory: `go test ./health`

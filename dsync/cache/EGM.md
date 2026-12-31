@@ -30,7 +30,7 @@ Usage examples and configuration tables are in the hand-written [README](./READM
 ## Side Effects
 - `Redis` reads and writes string keys under the exact key given; it adds no prefix. [redis.go:Redis]
 - `Redis.Close` does nothing. `Cache.Close` closes its storage. [redis.go:Redis.Close] [cache.go:Cache.Close]
-- `NewFS` creates the directory. Writes go to a temp file, then fsync and rename. [fs.go:NewFS] [fs.go:FS.writeFile]
+- `NewFS` creates the directory with mode 0700 and files with mode 0600; an existing directory keeps its mode. Writes go to a temp file, then fsync and rename. [fs.go:NewFS] [fs.go:FS.writeFile]
 - `FS` deletes an expired file when it is next read; nothing sweeps in the background. [fs.go:FS.load]
 - `LoadOrCreate` starts a goroutine that can outlive the call. [storage.go:detach]
 

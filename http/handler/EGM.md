@@ -21,7 +21,7 @@ Usage examples: [README.md](./README.md).
 - `ErrorHandler` writes a response for any returned error, so do not return an error after writing one. [base.go:BaseHandler.ErrorHandlerFunc]
 - `GetRequestID` prefers the context value and returns the `X-Request-ID` header only if it is valid. [base.go:BaseHandler.GetRequestID]
 - The page limit is kept within 1 and `maxLimit`, and the page is clamped so the offset cannot overflow. [utils.go:BaseHandler.ParsePaginationParams]
-- The sort field is restricted only when `allowedFields` is not empty. The order is always `asc` or `desc`. [utils.go:BaseHandler.ParseSortParams]
+- A sort field outside `allowedFields` becomes the default, also when the list is empty. The order is always `asc` or `desc`. [utils.go:BaseHandler.ParseSortParams]
 - `Params` prefers the path value over the query value. [utils.go:BaseHandler.Params]
 
 ## Side Effects
