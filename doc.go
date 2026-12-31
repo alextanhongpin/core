@@ -65,6 +65,13 @@
 // Quantum-safe public-key encryption:
 // https://pkg.go.dev/github.com/alextanhongpin/core/crypto/pqc
 //
+// Passkeys, passwords, authenticator app codes, and tokens:
+//
+//   - https://pkg.go.dev/github.com/alextanhongpin/core/security/passkey
+//   - https://pkg.go.dev/github.com/alextanhongpin/core/security/password
+//   - https://pkg.go.dev/github.com/alextanhongpin/core/security/token
+//   - https://pkg.go.dev/github.com/alextanhongpin/core/security/totp
+//
 // Image, audio, and document retrieval, validation, and normalization:
 // https://pkg.go.dev/github.com/alextanhongpin/core/media
 package core

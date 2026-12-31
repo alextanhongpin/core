@@ -91,6 +91,11 @@ func main() {
 | Transform, filter, or group slices | [types/list](types/list/) |
 | Load settings from a YAML file per environment and environment variables | [config](config/) |
 | Encrypt data so it stays safe against quantum computers | [crypto/pqc](crypto/pqc/) |
+| Let users log in with passkeys | [security/passkey](security/passkey/) |
+| Hash, verify, and set requirements for passwords | [security/password](security/password/) |
+| Ask for an authenticator app code as a second factor | [security/totp](security/totp/) |
+| Issue API keys, session tokens, or reset links | [security/token](security/token/) |
+| Fetch a URL that a user supplied, without exposing your network | [media](media/) (`media.NewClient`) |
 | Fetch, validate, and standardize images, audio, and documents | [media](media/) |
 
 ## Errors and pitfalls
@@ -172,6 +177,18 @@ are safe to repeat.
 
 ### crypto/pqc
 - Hybrid ML-KEM-768 + X25519 public-key encryption (HPKE) with self-describing envelopes and key rotation.
+
+### security/passkey
+- Passkey (WebAuthn) registration and login, with optional HTTP endpoints and a browser client.
+
+### security/password
+- Argon2id password hashing, with limits, password requirements, cost upgrades, and migration from bcrypt.
+
+### security/totp
+- Authenticator app codes (RFC 6238) and recovery codes.
+
+### security/token
+- Prefixed random tokens for API keys, sessions, and reset links, stored as hashes.
 
 ### media
 - Image, audio, document, and text retrieval, format detection, policy validation, normalization (image resizing, WAV conversion), and text extraction.
