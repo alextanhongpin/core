@@ -37,8 +37,10 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("GET /debug/vars", expvar.Handler())
 	mux.Handle("GET /", metrics.TrackerHandler(http.HandlerFunc(hello), tracker, userFn, logger))
-	logger.Info("listening to port *:8080. press ctrl+c to cancel.")
-	if err := http.ListenAndServe(":8080", mux); err != nil {
+	// /debug/vars and the stats are not protected, so listen on localhost only.
+	srv := &http.Server{Addr: "localhost:8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	logger.Info("listening on localhost:8080. press ctrl+c to cancel.")
+	if err := srv.ListenAndServe(); err != nil {
 		logger.Error("server stopped", slog.String("err", err.Error()))
 		os.Exit(1)
 	}

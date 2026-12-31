@@ -169,7 +169,10 @@ type SortParams struct {
 	Order  string `json:"order"`
 }
 
-// ParseSortParams extracts sorting parameters from the request.
+// ParseSortParams extracts sorting parameters from the request. A sort field
+// that is not in allowedFields is replaced by defaultSortBy, so with no allowed
+// fields the result is always defaultSortBy. That keeps SortBy safe to use as a
+// column name.
 //
 // Example:
 //
@@ -179,10 +182,8 @@ func (h BaseHandler) ParseSortParams(r *http.Request, defaultSortBy string, allo
 	order := h.QueryValue(r, "order").StringOr("asc")
 
 	// Validate sort field
-	if len(allowedFields) > 0 {
-		if !slices.Contains(allowedFields, sortBy) {
-			sortBy = defaultSortBy
-		}
+	if !slices.Contains(allowedFields, sortBy) {
+		sortBy = defaultSortBy
 	}
 
 	// Validate order

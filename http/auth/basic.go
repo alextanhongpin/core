@@ -32,8 +32,8 @@ type BasicAuthConfig struct {
 // Example:
 //
 //	credentials := map[string]string{
-//	    "admin": "secret123",
-//	    "user":  "password456",
+//	    "admin": auth.HashPasswordSHA256(os.Getenv("ADMIN_PASSWORD")),
+//	    "user":  auth.HashPasswordSHA256(os.Getenv("USER_PASSWORD")),
 //	}
 //	handler := auth.BasicHandler(myHandler, credentials)
 //	http.ListenAndServe(":8080", handler)
@@ -58,7 +58,7 @@ func BasicHandler(h http.Handler, credentials map[string]string) http.Handler {
 // Example:
 //
 //	config := auth.BasicAuthConfig{
-//	    Credentials: map[string]string{"admin": "secret"},
+//	    Credentials: map[string]string{"admin": auth.HashPasswordSHA256(os.Getenv("ADMIN_PASSWORD"))},
 //	    Realm:       "Admin Panel",
 //	}
 //	handler := auth.BasicHandlerWithConfig(myHandler, config)

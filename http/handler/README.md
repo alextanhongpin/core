@@ -42,6 +42,6 @@ func (c *UserController) Create(w http.ResponseWriter, r *http.Request) {
 | `JSON`, `Body`, `WriteRawJSON`, `NoContent`, `ErrorJSON`, `StreamJSON` | Response writers. |
 | `QueryValue`, `PathValue`, `FormValue`, `Params` | `request.Value` accessors; `Params` prefers the path value. |
 | `ParsePaginationParams(r, def, max)` | `limit`/`offset`/`page` query parameters, clamped and overflow-safe. |
-| `ParseSortParams(r, def, allowed)` | `sort`/`order` query parameters restricted to `allowed`. |
+| `ParseSortParams(r, def, allowed)` | `sort`/`order` query parameters restricted to `allowed`; without allowed fields the result is always `def`. |
 | `GetRequestID(r)` / `SetRequestID(w, id)` | Read the ID set by [`requestid`](../requestid/) (or a valid `X-Request-ID`), and echo it. |
 | `SetCacheHeaders`, `SetContentType` | Header helpers. |

@@ -37,4 +37,6 @@ fmt.Println(md.URL, md.Title, md.Date, len(html))
 
 Replacement is literal text substitution, not HTML parsing: relative URLs
 are not resolved and the output is not sanitized. The whole archive is held
-in memory.
+in memory, so limit the reader for untrusted input. A part is copied once per
+reference; `Read` returns `ErrTooLarge` when that expands the archive beyond
+64 MiB plus 8 times the size of its decoded parts.

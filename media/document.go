@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"path"
 	"regexp"
 	"strconv"
@@ -17,6 +18,10 @@ import (
 // maxInflated bounds the total decompressed size read from one document, so that
 // a small file cannot expand without limit.
 const maxInflated = 64 << 20
+
+// maxPDFObjects bounds the objects taken from compressed object streams, whose
+// entries can be a few bytes each.
+const maxPDFObjects = 1 << 20
 
 var (
 	pdfRoot    = regexp.MustCompile(`^/Root\s+(\d+)\s+\d+\s+R`)
@@ -161,15 +166,25 @@ func pdfObjectStream(objects map[int][]byte, dict, stream []byte, budget int64) 
 		return int64(len(b))
 	}
 	// The header lists "number offset" pairs, relative to First.
-	header := bytes.Fields(b[:first])
-	n := min(submatchInt(pdfN, dict), len(header)/2)
+	// Read it pair by pair: splitting it at once takes far more memory than the
+	// header itself.
+	next, stop := iter.Pull(bytes.FieldsSeq(b[:first]))
+	defer stop()
+	pair := func() (num, offset []byte, ok bool) {
+		num, _ = next()
+		offset, ok = next()
+		return num, offset, ok
+	}
+	n := submatchInt(pdfN, dict)
 	body := b[first:]
-	for i := range n {
-		num, err1 := strconv.Atoi(string(header[2*i]))
-		start, err2 := strconv.Atoi(string(header[2*i+1]))
+	number, offset, ok := pair()
+	for i := 0; i < n && ok && len(objects) < maxPDFObjects; i++ {
+		num, err1 := strconv.Atoi(string(number))
+		start, err2 := strconv.Atoi(string(offset))
+		number, offset, ok = pair()
 		end := len(body)
-		if i+1 < n {
-			if next, err := strconv.Atoi(string(header[2*i+3])); err == nil {
+		if i+1 < n && ok {
+			if next, err := strconv.Atoi(string(offset)); err == nil {
 				end = next
 			}
 		}

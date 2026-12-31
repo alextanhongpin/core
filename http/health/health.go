@@ -3,6 +3,7 @@ package health
 
 import (
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"net/http"
 	"sync"
@@ -144,13 +145,16 @@ func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 
 // Common health check functions
 
-// DatabaseCheck creates a health check for database connectivity.
+// DatabaseCheck creates a health check for database connectivity. The error
+// from pingFunc can name hosts and users, so it is logged to slog.Default and
+// left out of the response.
 func DatabaseCheck(pingFunc func() error) Checker {
 	return func() Check {
 		if err := pingFunc(); err != nil {
+			slog.Error("health: database check failed", "error", err)
 			return Check{
 				Status:  StatusUnhealthy,
-				Message: "Database connection failed: " + err.Error(),
+				Message: "Database connection failed",
 			}
 		}
 		return Check{
@@ -160,15 +164,18 @@ func DatabaseCheck(pingFunc func() error) Checker {
 	}
 }
 
-// HTTPCheck creates a health check for HTTP service dependencies.
+// HTTPCheck creates a health check for HTTP service dependencies. A request
+// error contains the URL, so it is logged to slog.Default and left out of the
+// response.
 func HTTPCheck(url string, timeout time.Duration) Checker {
 	return func() Check {
 		client := &http.Client{Timeout: timeout}
 		resp, err := client.Get(url)
 		if err != nil {
+			slog.Error("health: HTTP check failed", "error", err)
 			return Check{
 				Status:  StatusUnhealthy,
-				Message: "HTTP check failed: " + err.Error(),
+				Message: "HTTP check failed",
 			}
 		}
 		defer resp.Body.Close()

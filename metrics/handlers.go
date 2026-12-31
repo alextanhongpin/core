@@ -57,7 +57,8 @@ func TrackerHandler(h http.Handler, tracker *Tracker, userFn func(r *http.Reques
 }
 
 // TrackerStatsHandler writes tracker.Stats as plain text. The optional "at"
-// query parameter (YYYY-MM-DD) selects the day; it defaults to today.
+// query parameter (YYYY-MM-DD) selects the day; it defaults to today. Redis
+// errors are logged to slog.Default and answered with a plain 500.
 func TrackerStatsHandler(tracker *Tracker) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		now := tracker.Now()
@@ -73,7 +74,8 @@ func TrackerStatsHandler(tracker *Tracker) http.Handler {
 
 		stats, err := tracker.Stats(r.Context(), now)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			slog.ErrorContext(r.Context(), "metrics: reading stats failed", "error", err)
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 
 			return
 		}

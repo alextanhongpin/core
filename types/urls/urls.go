@@ -71,13 +71,26 @@ func IsScopedDomain(root, u *url.URL) bool {
 
 // IsScopedPrefix reports whether u is strictly below root: it has the same
 // scheme and host, and its path continues root's path after a "/". A URL is
-// not scoped under itself, and "/path-is" is not under "/path".
+// not scoped under itself, and "/path-is" is not under "/path". A path with a
+// ".." segment, percent-encoded or not, is never scoped, because clients and
+// servers may resolve it to a path outside root. A backslash counts as a slash
+// here, as in browsers.
 func IsScopedPrefix(root, u *url.URL) bool {
-	if !IsScopedDomain(root, u) {
+	if !IsScopedDomain(root, u) || hasParentSegment(u.Path) {
 		return false
 	}
 	rest, ok := strings.CutPrefix(normalize(u).EscapedPath(), normalize(root).EscapedPath())
 	return ok && len(rest) > 1 && rest[0] == '/'
+}
+
+// hasParentSegment reports whether the decoded path has a ".." segment.
+func hasParentSegment(path string) bool {
+	for s := range strings.FieldsFuncSeq(path, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if s == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // Hash returns the hex SHA-256 of u's normalized form, so URLs that differ

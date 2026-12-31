@@ -66,7 +66,8 @@ func Extract(r io.Reader) []string
 - `IsScopedDomain` compares scheme and host after normalization.
   `IsScopedPrefix` additionally requires `u`'s path to continue `root`'s
   after a `/`: a URL is not under itself, and `/docs-old` is not under
-  `/docs`. Both accept unnormalized input and never modify their arguments.
+  `/docs`. A path with a `..` segment, percent-encoded or not, is never under
+  `root`; resolve such URLs first. Both accept unnormalized input and never modify their arguments.
 - `Extract` returns `<a>` `href` values in document order, with HTML
   entities decoded but otherwise as written, including relative, fragment-only, and `mailto:` links. It stops
   at the end of input or on a read error, returning what it found.

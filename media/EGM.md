@@ -24,7 +24,7 @@ Go module that loads media, identifies it from its bytes, checks it against limi
 - `Loader.Load` never opens local files, so its reference may come from an untrusted caller. [loader.go:Loader.Load]
 - The default client checks the resolved address of every connection, follows at most 5 redirects, and refuses redirects from https to http. A custom `Loader.Client` must provide its own protection. [client.go:denyNonPublic] [client.go:checkRedirect] [loader.go:Loader]
 - The zero `Policy` accepts every supported type, including HTML. Audio of unknown duration and PDFs of unknown page count are rejected when a limit is set. [policy.go:Policy] [policy.go:Policy.Validate]
-- Limits apply before or during decoding: image pixels, audio duration, extracted text, and 64 MiB of document data that this package decompresses. `pdftotext` decompresses PDFs itself; only its output is limited. [normalize_image.go:DefaultMaxPixels] [normalize_audio.go:AudioOptions] [text.go:DefaultMaxTextBytes] [document.go:maxInflated]
+- Limits apply before or during decoding: image pixels, audio duration, extracted text, 64 MiB of document data that this package decompresses, and about a million objects from compressed PDF object streams. `pdftotext` decompresses PDFs itself; only its output is limited. [normalize_image.go:DefaultMaxPixels] [normalize_audio.go:AudioOptions] [text.go:DefaultMaxTextBytes] [document.go:maxInflated] [document.go:maxPDFObjects]
 - The default client ignores proxy settings and has a 30-second timeout. [client.go:NewClient]
 - `ffmpeg` is always told the input format, so it cannot treat the input as a playlist that refers to other files. [normalize_audio.go:demuxers]
 

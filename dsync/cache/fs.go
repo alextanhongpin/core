@@ -43,9 +43,11 @@ type fsEntry struct {
 
 var _ Storage[[]byte] = (*FS)(nil)
 
-// NewFS opens dir (creating it if needed) as an FS store.
+// NewFS opens dir (creating it if needed) as an FS store. The directory and its
+// files are created for the current user only, because values may be sensitive.
+// The mode of an existing directory is not changed.
 func NewFS(dir string) (*FS, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(dir)
@@ -338,7 +340,7 @@ func fileName(key string) string {
 // renames it over name, so a crash never leaves a truncated entry.
 func (f *FS) writeFile(name string, b []byte) (err error) {
 	tmp := fmt.Sprintf(".tmp-%x", rand.Uint64())
-	file, err := f.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	file, err := f.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}

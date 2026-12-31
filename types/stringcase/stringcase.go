@@ -1,12 +1,11 @@
 package stringcase
 
 import (
-	"fmt"
-	"math"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -174,73 +173,80 @@ func Tokenize(s string, initialisms []string) []string {
 	return words
 }
 
+// item is a word with initialisms taken off its ends: s[start:end] is left,
+// and the words around it are chained through parent.
 type item struct {
-	score  int
-	text   string
-	before []string
-	after  []string
+	parent     *item
+	word       string // taken off by this step
+	prefix     bool   // word came from the front
+	start, end int
+	count      int // words taken off
 }
 
-func (i item) Tokens() []string {
-	result := append(slices.Clip(i.before), i.text)
-	result = append(result, i.after...)
-	return strings.Fields(strings.Join(result, " "))
+// tokens returns the words taken off, in order, around the rest of s.
+func (it *item) tokens(rest string) []string {
+	var before, after []string
+	for i := it; i.parent != nil; i = i.parent {
+		if i.prefix {
+			before = append(before, i.word)
+		} else {
+			after = append(after, i.word)
+		}
+	}
+	slices.Reverse(before)
+	if rest != "" {
+		before = append(before, rest)
+	}
+	return append(before, after...)
 }
 
-// segment scores the fragments, taking only the ones with the highest score.
+// segment takes initialisms off both ends of s and returns the split with the
+// most initialisms, or the first one found if several have as many. Different
+// orders of taking the same words lead to the same rest, so each rest is
+// visited once per word count. Without that, the work doubles with every
+// initialism in s.
 func segment(s string, initialisms []string) []string {
-	q := []item{{text: s}}
+	type state struct{ start, end, count int }
+	seen := make(map[state]bool)
+	q := []*item{{end: len(s)}}
+	push := func(it *item) {
+		k := state{it.start, it.end, it.count}
+		if !seen[k] {
+			seen[k] = true
+			q = append(q, it)
+		}
+	}
 
-	var bestScore int = -math.MaxInt
-	var bestResult []string
-	seen := make(map[string]bool)
+	bestScore := -1
+	var best *item
 	for len(q) > 0 {
-		var h item
-		h, q = q[0], q[1:]
-		if h.text == "" {
-			result := h.Tokens()
-			if seen[fmt.Sprint(result)] {
-				continue
-			}
-			seen[fmt.Sprint(result)] = true
-			for _, res := range result {
-				if slices.Contains(initialisms, res) {
-					h.score += 1
-				}
-			}
-			if h.score > bestScore {
-				bestScore = h.score
-				bestResult = result
-				continue
-			}
-
-			continue
+		it := q[0]
+		q = q[1:]
+		rest := s[it.start:it.end]
+		// The number of words taken off decides. Then a rest that is itself an
+		// initialism beats no rest, which beats any other rest.
+		score := 3 * it.count
+		if slices.Contains(initialisms, rest) {
+			score += 2
+		} else if rest == "" {
+			score++
+		}
+		if score > bestScore {
+			bestScore, best = score, it
 		}
 		for _, d := range initialisms {
-			if after, ok := strings.CutPrefix(h.text, d); ok && isValidAfter(after, initialisms) {
-				q = append(q, item{
-					score:  h.score + 1,
-					text:   after,
-					before: append(slices.Clip(h.before), d),
-					after:  h.after,
-				})
+			if d == "" {
+				continue
 			}
-			if before, ok := strings.CutSuffix(h.text, d); ok {
-				q = append(q, item{
-					score:  h.score + 1,
-					text:   before,
-					before: h.before,
-					after:  append([]string{d}, h.after...),
-				})
+			if after, ok := strings.CutPrefix(rest, d); ok && isValidAfter(after, initialisms) {
+				push(&item{parent: it, word: d, prefix: true, start: it.start + len(d), end: it.end, count: it.count + 1})
+			}
+			if strings.HasSuffix(rest, d) {
+				push(&item{parent: it, word: d, start: it.start, end: it.end - len(d), count: it.count + 1})
 			}
 		}
-		q = append(q, item{
-			score:  h.score,
-			before: append(slices.Clip(h.before), h.text),
-			after:  h.after,
-		})
 	}
-	return bestResult
+	return best.tokens(s[best.start:best.end])
 }
 
 // isValidAfter reports whether s can follow an initialism: it is empty,
@@ -252,19 +258,18 @@ func isValidAfter(s string, initialisms []string) bool {
 			return true
 		}
 	}
-	r := []rune(s)
-	if len(r) == 0 {
+	if s == "" {
 		return true
 	}
-	valid := unicode.IsUpper(r[0]) || unicode.IsDigit(r[0])
-	if !valid {
+	first, size := utf8.DecodeRuneInString(s)
+	if !unicode.IsUpper(first) && !unicode.IsDigit(first) {
 		return false
 	}
-	if len(r) == 1 {
+	if size == len(s) {
 		return true
 	}
-
-	return unicode.IsLower(r[1]) || unicode.IsDigit(r[1])
+	second, _ := utf8.DecodeRuneInString(s[size:])
+	return unicode.IsLower(second) || unicode.IsDigit(second)
 }
 
 // 1. digits followed by uppercase, e.g. 1990Year, spilt at 1990<split>Year

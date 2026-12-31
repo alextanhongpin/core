@@ -28,5 +28,6 @@ mux.HandleFunc("GET /healthz", h.Health) // same as Ready
 - `DatabaseCheck(ping)` and `HTTPCheck(url, timeout)` (2xx is healthy) cover
   common dependencies.
 
-Avoid exposing `Ready` publicly: check messages may include dependency
-error text.
+The built-in checks log dependency errors to `slog.Default` and send only a
+generic message. `Ready` still names each check and shows the version, so avoid
+exposing it publicly, and keep error text out of messages in your own checks.

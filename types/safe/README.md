@@ -107,7 +107,7 @@ For constant-time comparison of other values, use `crypto/subtle` or
   Data encrypted with AAD cannot be decrypted by `Decrypt`, and vice versa.
 - String helpers use URL-safe base64 with padding (`base64.URLEncoding`).
 - Signatures are HMAC-SHA256 (32 bytes). Verification uses `hmac.Equal` and
-  returns false for malformed encodings.
+  returns false for malformed encodings and for an empty secret.
 - `Secret` returns an error for `n <= 0`. Note that `SecretString(n)` and
   `SecretHex(n)` take a byte count, so the string is longer than `n`.
 - All functions are safe for concurrent use.
