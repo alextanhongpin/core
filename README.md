@@ -153,7 +153,7 @@ are safe to repeat.
 - **handler**: Base controller helpers.
 - **health**: Liveness and readiness checks.
 - **httpcache**: `ETag` responses, and a response cache that skips the handler.
-- **middleware**: CORS, recovery, and logging (rate limiting lives in [sync/ratelimit](sync/ratelimit/)).
+- **middleware**: CORS, security headers, recovery, and logging (rate limiting lives in [sync/ratelimit](sync/ratelimit/)).
 - **pagination**: Cursor and offset pagination.
 - **request** / **response**: Bounded body decoding, binding, validation, and JSON responses.
 - **requestid**: Validated request ID propagation.

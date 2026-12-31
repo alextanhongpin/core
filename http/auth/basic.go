@@ -27,7 +27,7 @@ type BasicAuthConfig struct {
 //
 // The middleware performs constant-time password comparison to prevent timing attacks.
 // Upon successful authentication, the username is stored in the request context
-// and can be retrieved using auth.UsernameFromContext().
+// and can be retrieved using UsernameContext.Value.
 //
 // Example:
 //

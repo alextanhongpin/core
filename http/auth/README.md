@@ -38,7 +38,8 @@ h = auth.BasicHandler(mux, map[string]string{
 - `Verify` accepts only the configured signing method (no `none`, no
   algorithm switching), requires an unexpired `exp` (with `ExpiryLeeway`),
   rejects future `nbf`/`iat`, and checks `iss` when `Issuer` is set. Errors
-  wrap `ErrTokenExpired` or `ErrTokenInvalid`.
+  wrap `ErrTokenExpired` or `ErrTokenInvalid`; an empty secret gives
+  `ErrNoSecret`, also when signing.
 - `SignWithCustomClaims` sets no claims; set `ExpiresAt` yourself or `Verify`
   will reject the token.
 - `DefaultBearerErrorHandler` replies 401 with `WWW-Authenticate: Bearer` for

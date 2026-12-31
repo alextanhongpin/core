@@ -173,6 +173,8 @@ processes.
   crash leaves either the old entry or the new one. It does no cross-process
   locking: one `FS` per directory. Files written by v0.3.0 and earlier are
   ignored; delete the directory when upgrading to reclaim the space.
+  Only the current user can read the files (0600) and a directory that `NewFS`
+  creates (0700); an existing directory keeps its mode.
 - Expired entries in FS are removed lazily when they are read.
 
 ## Errors

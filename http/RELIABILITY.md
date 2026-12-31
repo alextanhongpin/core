@@ -161,8 +161,9 @@ func run() error {
 		ctx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 		if err := rdb.Ping(ctx).Err(); err != nil {
+			logger.Error("redis health check", "err", err) // not in the response: it can name hosts
 			// Not unhealthy: that would take every replica out at the same time.
-			return health.Check{Status: health.StatusDegraded, Message: err.Error()}
+			return health.Check{Status: health.StatusDegraded, Message: "Redis ping failed"}
 		}
 		return health.Check{Status: health.StatusHealthy}
 	})
